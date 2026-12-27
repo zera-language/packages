@@ -1,6 +1,4 @@
 {
-  "$schema": "https://zera-language.github.io/schemas/zpm.v1.json",
-  "manifestVersion": 1,
   "name": "raylib",
   "version": "1.0.0",
   "description": "Comprehensive modular raylib 5.5 binding for Zera covering 2D/3D graphics, input, shapes, textures, text, models, and audio.",
@@ -16,111 +14,8 @@
   },
   "homepage": "https://zera-language.github.io",
   "documentation": "https://zera-language.github.io/packages",
-  "keywords": [
-    "raylib",
-    "graphics",
-    "gamedev",
-    "2d",
-    "3d",
-    "audio",
-    "native"
-  ],
   "zera": {
-    "version": ">=1.0.0",
-    "apiVersion": 100
+    "version": ">=1.0.0"
   },
-  "entry": "init.zera",
-  "modules": [
-    "init.zera",
-    "native.zera",
-    "constants.zera",
-    "colors.zera",
-    "math.zera",
-    "core.zera",
-    "input.zera",
-    "shapes.zera",
-    "textures.zera",
-    "text.zera",
-    "models.zera",
-    "audio.zera"
-  ],
-  "native": {
-    "plugin": "_raylib",
-    "entrySymbol": "zera_plugin_init",
-    "language": "c99",
-    "sources": [
-      "src/_raylib.c",
-      "src/rl_common.c",
-      "src/rl_core.c",
-      "src/rl_input.c",
-      "src/rl_shapes.c",
-      "src/rl_textures.c",
-      "src/rl_text.c",
-      "src/rl_models.c",
-      "src/rl_audio.c"
-    ],
-    "includeDirs": [
-      "src"
-    ],
-    "systemLibraries": [
-      "raylib",
-      "m"
-    ],
-    "build": {
-      "command": "make",
-      "cleanCommand": "make clean",
-      "outputs": {
-        "windows": "_raylib.dll",
-        "linux": "_raylib.so",
-        "macos": "_raylib.dylib"
-      }
-    }
-  },
-  "dependencies": {},
-  "stdlibDependencies": [
-    "sys",
-    "path",
-    "fs"
-  ],
-  "examples": [
-    {
-      "name": "3D & 2D Showcase",
-      "path": "examples/raylib_demo.zera"
-    },
-    {
-      "name": "Snake",
-      "path": "examples/raylib_games/snake/snake.zera"
-    },
-    {
-      "name": "Tetris",
-      "path": "examples/raylib_games/tetris/tetris.zera"
-    },
-    {
-      "name": "Arkanoid",
-      "path": "examples/raylib_games/arkanoid/arkanoid.zera"
-    },
-    {
-      "name": "Floppy",
-      "path": "examples/raylib_games/floppy/floppy.zera"
-    },
-    {
-      "name": "Minesweeper",
-      "path": "examples/raylib_games/minesweeper/minesweeper.zera"
-    },
-    {
-      "name": "Game of Life",
-      "path": "examples/raylib_games/game_of_life/game_of_life.zera"
-    }
-  ],
-  "tests": [
-    "test_raylib.zera"
-  ],
-  "files": [
-    "zpm.json",
-    "Makefile",
-    "*.zera",
-    "src/*.c",
-    "src/*.h",
-    "examples/**"
-  ]
+  "dependencies": {}
 }

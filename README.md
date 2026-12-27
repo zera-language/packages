@@ -8,7 +8,7 @@ Official native and Zera packages for the **Zera Programming Language**.
 
 ## Package Manifest (`zpm.json`)
 
-Every package in this repository includes a `zpm.json` manifest defining package metadata (`name`, `version`, `license`, `author`, `repository`), runtime compatibility (`zera.version`, `zera.apiVersion`), Zera module entrypoint (`entry`, `modules`), dependencies (`dependencies`, `stdlibDependencies`), and optional native C plugin build targets (`native.plugin`, `native.sources`, `native.systemLibraries`, `native.build`) for Zera Package Manager (`zpm`).
+Every package in this repository includes a concise `zpm.json` manifest defining `name`, `version`, `description`, `author`, `license`, `repository`, `homepage`, `documentation`, supported `zera.version`, and `dependencies`.
 
 ## Building (`raylib`)
 
