@@ -17,5 +17,14 @@
   "zera": {
     "version": ">=1.0.0"
   },
+  "build": {
+    "command": "make",
+    "clean": "make clean",
+    "output": {
+      "windows": "_raylib.dll",
+      "linux": "_raylib.so",
+      "macos": "_raylib.dylib"
+    }
+  },
   "dependencies": {}
 }
