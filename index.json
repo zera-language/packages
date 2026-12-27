@@ -1,0 +1,37 @@
+{
+  "registryVersion": 1,
+  "repository": "https://github.com/zera-language/packages",
+  "generatedAt": "2026-12-27T13:10:12.504Z",
+  "packages": {
+    "raylib": {
+      "name": "raylib",
+      "version": "1.0.0",
+      "description": "Comprehensive modular raylib 5.5 binding for Zera covering 2D/3D graphics, input, shapes, textures, text, models, and audio.",
+      "author": {
+        "name": "Harizi Riyadh",
+        "email": "hariziriyadh@gmail.com"
+      },
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "https://github.com/zera-language/packages.git",
+        "directory": "raylib"
+      },
+      "homepage": "https://zera-language.github.io",
+      "documentation": "https://zera-language.github.io/packages",
+      "zera": {
+        "version": ">=1.0.0"
+      },
+      "build": {
+        "command": "make",
+        "clean": "make clean",
+        "output": {
+          "windows": "_raylib.dll",
+          "linux": "_raylib.so",
+          "macos": "_raylib.dylib"
+        }
+      },
+      "dependencies": {}
+    }
+  }
+}

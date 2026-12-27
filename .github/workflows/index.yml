@@ -1,0 +1,36 @@
+name: Generate Package Registry Index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*/zpm.json'
+      - 'scripts/generate-index.mjs'
+      - '.github/workflows/index.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Generate index.json
+        run: node scripts/generate-index.mjs
+
+      - name: Commit updated index.json
+        run: |
+          if [ -n "$(git status --porcelain index.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.json
+            git commit -m "chore: update registry index.json"
+            git push
+          fi

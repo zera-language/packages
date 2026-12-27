@@ -1,10 +1,12 @@
 CC = gcc
-ZERA_ROOT ?= ../../zera
+ZERA_ROOT ?= $(if $(ZERA_HOME),$(ZERA_HOME),../../zera)
 ZERA_DIR := $(if $(wildcard ../../include/zera.h),../..,$(ZERA_ROOT))
-CFLAGS = -Wall -Wextra -std=c99 -O2 -DZERA_SHARED -I$(ZERA_DIR)/include -Isrc
+ZERA_INC ?= $(if $(ZERA_INCLUDE_DIR),$(ZERA_INCLUDE_DIR),$(ZERA_DIR)/include)
+ZERA_LIB ?= $(if $(ZERA_LIB_DIR),$(ZERA_LIB_DIR),$(ZERA_DIR)/build/bin)
+CFLAGS = -Wall -Wextra -std=c99 -O2 -DZERA_SHARED -I"$(ZERA_INC)" -Isrc
 ifeq ($(OS),Windows_NT)
 OUT = _raylib.dll
-LDFLAGS = -L$(ZERA_DIR)/build/bin -lzera -lraylib -lm
+LDFLAGS = -L"$(ZERA_LIB)" -lzera -lraylib -lm
 MKDIR_BUILD = @if not exist build mkdir build 2>nul
 RM_BUILD = @if exist $(OUT) del /f /q $(OUT) & if exist build rmdir /s /q build
 else
@@ -12,10 +14,10 @@ CFLAGS += -fPIC
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
 OUT = _raylib.dylib
-LDFLAGS = -L$(ZERA_DIR)/build/bin -lzera -lraylib -lm -Wl,-rpath,@loader_path/$(ZERA_DIR)/build/bin
+LDFLAGS = -L"$(ZERA_LIB)" -lzera -lraylib -lm -Wl,-rpath,"$(ZERA_LIB)"
 else
 OUT = _raylib.so
-LDFLAGS = -L$(ZERA_DIR)/build/bin -lzera -lraylib -lm -Wl,-rpath,'$$ORIGIN/$(ZERA_DIR)/build/bin'
+LDFLAGS = -L"$(ZERA_LIB)" -lzera -lraylib -lm -Wl,-rpath,'$(ZERA_LIB)'
 endif
 MKDIR_BUILD = @mkdir -p build
 RM_BUILD = @rm -rf $(OUT) build
