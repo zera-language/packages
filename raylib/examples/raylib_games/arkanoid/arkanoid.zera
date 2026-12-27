@@ -1,0 +1,286 @@
+# [ Arkanoid Master Edition ] - Zera + raylib 5.5
+import raylib as rl
+import math
+import sys
+
+const PLAYER_MAX_LIFE = 5
+const LINES_OF_BRICKS = 5
+const BRICKS_PER_LINE = 20
+
+const ROW_PALETTE = [
+    [[255, 60, 100, 255], [255, 130, 150, 255]],
+    [[255, 130, 40, 255], [255, 180, 100, 255]],
+    [[255, 200, 0, 255],  [255, 240, 130, 255]],
+    [[0, 228, 48, 255],   [120, 255, 160, 255]],
+    [[0, 190, 255, 255],  [150, 230, 255, 255]]
+]
+
+class Brick:
+    init(x, y):
+        self.x = x
+        self.y = y
+        self.active = True
+    end
+end
+
+class ArkanoidGame:
+    init(headless = False):
+        self.screenWidth = 800
+        self.screenHeight = 450
+
+        if headless:
+            rl.setTraceLogLevel(rl.LOG_NONE)
+            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+        end
+        rl.initWindow(self.screenWidth, self.screenHeight, "Arkanoid Master - Zera + raylib")
+        rl.setTargetFPS(60)
+
+        self.gameOver = False
+        self.pause = False
+        self.initGame()
+    end
+
+    initGame():
+        self.brickWidth = self.screenWidth // BRICKS_PER_LINE
+        self.brickHeight = 24
+
+        self.playerX = self.screenWidth / 2.0
+        self.playerY = self.screenHeight * 7.0 / 8.0
+        self.playerW = self.screenWidth / 10.0
+        self.playerH = 16.0
+        self.playerLife = PLAYER_MAX_LIFE
+
+        self.ballRadius = 7.0
+        self.ballX = self.playerX
+        self.ballY = self.playerY - self.playerH / 2.0 - self.ballRadius
+        self.ballSpeedX = 0.0
+        self.ballSpeedY = 0.0
+        self.ballActive = False
+
+        self.bricks = []
+        let initialDownPosition = 50
+        for i in 0..(LINES_OF_BRICKS - 1):
+            let row = []
+            for j in 0..(BRICKS_PER_LINE - 1):
+                let bx = j * self.brickWidth + self.brickWidth / 2.0
+                let by = i * self.brickHeight + initialDownPosition
+                row.append(new Brick(bx, by))
+            end
+            self.bricks.append(row)
+        end
+    end
+
+    reset():
+        self.initGame()
+        self.gameOver = False
+        self.pause = False
+    end
+
+    update():
+        if !self.gameOver:
+            if rl.isKeyPressed(rl.KEY_P):
+                self.pause = !self.pause
+            end
+
+            if !self.pause:
+                if rl.isKeyDown(rl.KEY_LEFT):
+                    self.playerX -= 5.0
+                end
+                if self.playerX - self.playerW / 2.0 <= 0.0:
+                    self.playerX = self.playerW / 2.0
+                end
+
+                if rl.isKeyDown(rl.KEY_RIGHT):
+                    self.playerX += 5.0
+                end
+                if self.playerX + self.playerW / 2.0 >= self.screenWidth:
+                    self.playerX = self.screenWidth - self.playerW / 2.0
+                end
+
+                if !self.ballActive and rl.isKeyPressed(rl.KEY_SPACE):
+                    self.ballActive = True
+                    self.ballSpeedX = 0.0
+                    self.ballSpeedY = -5.0
+                end
+
+                if self.ballActive:
+                    self.ballX += self.ballSpeedX
+                    self.ballY += self.ballSpeedY
+                else:
+                    self.ballX = self.playerX
+                    self.ballY = self.playerY - self.playerH / 2.0 - self.ballRadius
+                end
+
+                if self.ballX + self.ballRadius >= self.screenWidth or self.ballX - self.ballRadius <= 0.0:
+                    self.ballSpeedX = -self.ballSpeedX
+                end
+                if self.ballY - self.ballRadius <= 0.0:
+                    self.ballSpeedY = -self.ballSpeedY
+                end
+                if self.ballY + self.ballRadius >= self.screenHeight:
+                    self.ballSpeedX = 0.0
+                    self.ballSpeedY = 0.0
+                    self.ballActive = False
+                    self.playerLife -= 1
+                end
+
+                let paddleRec = rl.rect(
+                    self.playerX - self.playerW / 2.0,
+                    self.playerY - self.playerH / 2.0,
+                    self.playerW,
+                    self.playerH
+                )
+                if rl.checkCollisionCircleRec(rl.vec2(self.ballX, self.ballY), self.ballRadius, paddleRec):
+                    if self.ballSpeedY > 0.0:
+                        self.ballSpeedY = -self.ballSpeedY
+                        self.ballSpeedX = (self.ballX - self.playerX) / (self.playerW / 2.0) * 5.0
+                    end
+                end
+
+                let halfW = self.brickWidth / 2.0
+                let halfH = self.brickHeight / 2.0
+                let xMargin = halfW + self.ballRadius * 2.0 / 3.0
+                let yMargin = halfH + self.ballRadius * 2.0 / 3.0
+
+                for row in self.bricks:
+                    for b in row:
+                        if !b.active: continue end
+
+                        if self.ballY - self.ballRadius <= b.y + halfH and
+                           self.ballY - self.ballRadius > b.y + halfH + self.ballSpeedY and
+                           math.abs(self.ballX - b.x) < xMargin and self.ballSpeedY < 0.0:
+                            b.active = False
+                            self.ballSpeedY = -self.ballSpeedY
+                        elif self.ballY + self.ballRadius >= b.y - halfH and
+                             self.ballY + self.ballRadius < b.y - halfH + self.ballSpeedY and
+                             math.abs(self.ballX - b.x) < xMargin and self.ballSpeedY > 0.0:
+                            b.active = False
+                            self.ballSpeedY = -self.ballSpeedY
+                        elif self.ballX + self.ballRadius >= b.x - halfW and
+                             self.ballX + self.ballRadius < b.x - halfW + self.ballSpeedX and
+                             math.abs(self.ballY - b.y) < yMargin and self.ballSpeedX > 0.0:
+                            b.active = False
+                            self.ballSpeedX = -self.ballSpeedX
+                        elif self.ballX - self.ballRadius <= b.x + halfW and
+                             self.ballX - self.ballRadius > b.x + halfW + self.ballSpeedX and
+                             math.abs(self.ballY - b.y) < yMargin and self.ballSpeedX < 0.0:
+                            b.active = False
+                            self.ballSpeedX = -self.ballSpeedX
+                        end
+                    end
+                end
+
+                if self.playerLife <= 0:
+                    self.gameOver = True
+                else:
+                    self.gameOver = True
+                    for row in self.bricks:
+                        for b in row:
+                            if b.active:
+                                self.gameOver = False
+                                break
+                            end
+                        end
+                        if !self.gameOver: break end
+                    end
+                end
+            end
+        else:
+            if rl.isKeyPressed(rl.KEY_ENTER):
+                self.reset()
+            end
+        end
+    end
+
+    draw():
+        rl.withDrawing(fn():
+            rl.clearBackground([10, 10, 20, 255])
+
+            if !self.gameOver:
+                for i in 0..20:
+                    let starX = (i * 47) % self.screenWidth
+                    let starY = (i * 31) % self.screenHeight
+                    rl.drawCircle(starX, starY, 1.5, [255, 255, 255, 60])
+                end
+
+                let paddleX = self.playerX - self.playerW / 2.0
+                let paddleY = self.playerY - self.playerH / 2.0
+                rl.drawRectangle(paddleX, paddleY, self.playerW, self.playerH, [0, 190, 255, 255])
+                rl.drawRectangleLines(paddleX, paddleY, self.playerW, self.playerH, [255, 255, 255, 200])
+
+                rl.drawText("LIVES:", 20, self.screenHeight - 32, 11, [255, 255, 255, 140])
+                for i in 0..(self.playerLife - 1):
+                    rl.drawRectangle(70 + 35 * i, self.screenHeight - 30, 25, 8, [0, 255, 180, 255])
+                end
+
+                rl.drawCircle(self.ballX, self.ballY, self.ballRadius, [255, 0, 127, 255])
+                rl.drawCircleLines(self.ballX, self.ballY, self.ballRadius, [255, 255, 255, 220])
+
+                for i, row in self.bricks:
+                    let colors = ROW_PALETTE[i % len(ROW_PALETTE)]
+                    let brickColor = colors[0]
+                    let borderColor = colors[1]
+
+                    for b in row:
+                        if b.active:
+                            let bx = b.x - self.brickWidth / 2.0
+                            let by = b.y - self.brickHeight / 2.0
+                            rl.drawRectangle(bx, by, self.brickWidth - 2, self.brickHeight - 2, brickColor)
+                            rl.drawRectangleLines(bx, by, self.brickWidth - 2, self.brickHeight - 2, borderColor)
+                        end
+                    end
+                end
+
+                if !self.ballActive:
+                    rl.drawText("PRESS [ SPACE ] TO LAUNCH BALL", self.screenWidth // 2 - 140, self.screenHeight // 2 + 30, 14, [255, 255, 255, 120])
+                end
+
+                if self.pause:
+                    rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [0, 0, 0, 180])
+                    rl.drawText("GAME PAUSED", self.screenWidth // 2 - 120, self.screenHeight // 2 - 20, 35, rl.WHITE)
+                end
+            else:
+                rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [5, 5, 12, 255])
+                let win = True
+                for row in self.bricks:
+                    for b in row:
+                        if b.active:
+                            win = False
+                            break
+                        end
+                    end
+                    if !win: break end
+                end
+
+                if win:
+                    rl.drawText("ARKANOID MASTER", self.screenWidth // 2 - 200, self.screenHeight // 2 - 70, 45, [0, 255, 180, 255])
+                    rl.drawText("VICTORY!", self.screenWidth // 2 - 80, self.screenHeight // 2 + 10, 35, [0, 255, 200, 255])
+                else:
+                    rl.drawText("ARKANOID MASTER", self.screenWidth // 2 - 200, self.screenHeight // 2 - 70, 45, [255, 200, 0, 255])
+                    rl.drawText("GAME OVER", self.screenWidth // 2 - 100, self.screenHeight // 2 + 10, 35, [255, 60, 100, 255])
+                end
+                rl.drawText("Press [ ENTER ] to Play Again", self.screenWidth // 2 - 160, self.screenHeight // 2 + 100, 20, [0, 255, 200, 255])
+            end
+        end)
+    end
+
+    run(maxFrames = 0):
+        try:
+            let frames = 0
+            while !rl.windowShouldClose():
+                self.update()
+                self.draw()
+                frames += 1
+                if maxFrames > 0 and frames >= maxFrames:
+                    break
+                end
+            end
+        finally:
+            rl.closeWindow()
+        end
+    end
+end
+
+let isTest = "--test" in sys.argv()
+let game = new ArkanoidGame(isTest)
+game.run(isTest ? 5 else 0)

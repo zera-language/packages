@@ -1,0 +1,400 @@
+# [ Zera Minesweeper - Cyberpunk Edition ] - Zera + raylib 5.5
+import raylib as rl
+import sys
+
+const COLS           = 16
+const ROWS           = 16
+const CELL_SIZE      = 30
+const SCREEN_WIDTH   = COLS * CELL_SIZE
+const TOP_BAR_HEIGHT = 80
+const SCREEN_HEIGHT  = ROWS * CELL_SIZE + TOP_BAR_HEIGHT
+
+const STATE_PLAYING = 0
+const STATE_LOST    = 1
+const STATE_WON     = 2
+
+const NUMBER_COLORS = [
+    [0, 160, 255, 255],
+    [0, 220, 120, 255],
+    [255, 60, 80, 255],
+    [180, 80, 255, 255],
+    [255, 200, 0, 255],
+    [0, 230, 230, 255],
+    [255, 100, 180, 255]
+]
+
+class FireParticle:
+    init(x, y):
+        self.x = x
+        self.y = y
+        self.vx = rl.getRandomValue(-80, 80) / 10.0
+        self.vy = rl.getRandomValue(-80, 80) / 10.0
+        self.life = 1.0
+        match rl.getRandomValue(0, 2):
+            case 0: self.color = [255, 220, 0]
+            case 1: self.color = [255, 100, 0]
+            default: self.color = [255, 30, 30]
+        end
+    end
+
+    update():
+        self.x += self.vx
+        self.y += self.vy
+        self.vx *= 0.95
+        self.vy *= 0.95
+        self.life -= 0.05
+    end
+
+    draw():
+        let alpha = int(self.life * 255.0)
+        rl.drawCircle(self.x, self.y, self.life * 5.0, [self.color[0], self.color[1], self.color[2], alpha])
+    end
+end
+
+class Minesweeper:
+    init(headless = False):
+        if headless:
+            rl.setTraceLogLevel(rl.LOG_NONE)
+            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+        end
+        rl.initWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Zera Minesweeper - Cyberpunk Edition")
+        rl.setTargetFPS(60)
+
+        self.state = STATE_PLAYING
+        self.firstClick = True
+        self.timer = 0
+        self.frameCount = 0
+        self.minesLeft = 40
+        self.explodedCol = -1
+        self.explodedRow = -1
+        self.particles = []
+
+        self.mines = []
+        self.revealed = []
+        self.flagged = []
+        self.neighborMines = []
+
+        for i in 0..(COLS - 1):
+            let colM, colR, colF, colN = [], [], [], []
+            for j in 0..(ROWS - 1):
+                colM.append(0)
+                colR.append(0)
+                colF.append(0)
+                colN.append(0)
+            end
+            self.mines.append(colM)
+            self.revealed.append(colR)
+            self.flagged.append(colF)
+            self.neighborMines.append(colN)
+        end
+    end
+
+    reset():
+        self.state = STATE_PLAYING
+        self.firstClick = True
+        self.timer = 0
+        self.frameCount = 0
+        self.minesLeft = 40
+        self.explodedCol = -1
+        self.explodedRow = -1
+        self.particles = []
+
+        for i in 0..(COLS - 1):
+            for j in 0..(ROWS - 1):
+                self.mines[i][j] = 0
+                self.revealed[i][j] = 0
+                self.flagged[i][j] = 0
+                self.neighborMines[i][j] = 0
+            end
+        end
+    end
+
+    countAdjacentMines(col, row):
+        let count = 0
+        for i in -1..1:
+            for j in -1..1:
+                if i == 0 and j == 0: continue end
+                let nc = col + i
+                let nr = row + j
+                if nc >= 0 and nc < COLS and nr >= 0 and nr < ROWS:
+                    if self.mines[nc][nr] == 1:
+                        count += 1
+                    end
+                end
+            end
+        end
+        return count
+    end
+
+    placeMines(startCol, startRow):
+        let minesPlaced = 0
+        while minesPlaced < 40:
+            let rCol = rl.getRandomValue(0, COLS - 1)
+            let rRow = rl.getRandomValue(0, ROWS - 1)
+            if !(rCol == startCol and rRow == startRow) and self.mines[rCol][rRow] == 0:
+                self.mines[rCol][rRow] = 1
+                minesPlaced += 1
+            end
+        end
+
+        for c in 0..(COLS - 1):
+            for r in 0..(ROWS - 1):
+                self.neighborMines[c][r] = self.countAdjacentMines(c, r)
+            end
+        end
+    end
+
+    revealCell(col, row):
+        if col < 0 or col >= COLS or row < 0 or row >= ROWS:
+            return
+        end
+        if self.revealed[col][row] == 1 or self.flagged[col][row] == 1:
+            return
+        end
+
+        self.revealed[col][row] = 1
+
+        if self.mines[col][row] == 1:
+            self.state = STATE_LOST
+            self.explodedCol = col
+            self.explodedRow = row
+            let px = col * CELL_SIZE + CELL_SIZE // 2
+            let py = row * CELL_SIZE + TOP_BAR_HEIGHT + CELL_SIZE // 2
+            for i in 0..40:
+                self.particles.append(new FireParticle(px, py))
+            end
+            self.revealAllMines()
+            return
+        end
+
+        if self.neighborMines[col][row] == 0:
+            for i in -1..1:
+                for j in -1..1:
+                    if i != 0 or j != 0:
+                        self.revealCell(col + i, row + j)
+                    end
+                end
+            end
+        end
+    end
+
+    revealAllMines():
+        for c in 0..(COLS - 1):
+            for r in 0..(ROWS - 1):
+                if self.mines[c][r] == 1:
+                    self.revealed[c][r] = 1
+                end
+            end
+        end
+    end
+
+    toggleFlag(col, row):
+        if col < 0 or col >= COLS or row < 0 or row >= ROWS:
+            return
+        end
+        if self.revealed[col][row] == 1:
+            return
+        end
+
+        if self.flagged[col][row] == 1:
+            self.flagged[col][row] = 0
+            self.minesLeft += 1
+        else:
+            self.flagged[col][row] = 1
+            self.minesLeft -= 1
+        end
+    end
+
+    checkWin():
+        for c in 0..(COLS - 1):
+            for r in 0..(ROWS - 1):
+                if self.mines[c][r] == 0 and self.revealed[c][r] == 0:
+                    return False
+                end
+            end
+        end
+        return True
+    end
+
+    handleInput():
+        if rl.isKeyPressed(rl.KEY_R):
+            self.reset()
+            return
+        end
+
+        let mouseX = rl.getMouseX()
+        let mouseY = rl.getMouseY()
+
+        let faceX = SCREEN_WIDTH // 2 - 20
+        let faceY = TOP_BAR_HEIGHT // 2 - 20
+        if rl.isMouseButtonPressed(rl.MOUSE_BUTTON_LEFT):
+            if mouseX >= faceX and mouseX <= faceX + 40 and mouseY >= faceY and mouseY <= faceY + 40:
+                self.reset()
+                return
+            end
+        end
+
+        if self.state != STATE_PLAYING:
+            return
+        end
+
+        if mouseX >= 0 and mouseX < SCREEN_WIDTH and mouseY >= TOP_BAR_HEIGHT and mouseY < SCREEN_HEIGHT:
+            let col = mouseX // CELL_SIZE
+            let row = (mouseY - TOP_BAR_HEIGHT) // CELL_SIZE
+
+            if col >= 0 and col < COLS and row >= 0 and row < ROWS:
+                if rl.isMouseButtonPressed(rl.MOUSE_BUTTON_LEFT):
+                    if self.firstClick:
+                        self.firstClick = False
+                        self.placeMines(col, row)
+                    end
+                    self.revealCell(col, row)
+
+                    if self.state == STATE_PLAYING and self.checkWin():
+                        self.state = STATE_WON
+                    end
+                elif rl.isMouseButtonPressed(rl.MOUSE_BUTTON_RIGHT):
+                    self.toggleFlag(col, row)
+                end
+            end
+        end
+    end
+
+    update():
+        if self.state == STATE_PLAYING and !self.firstClick:
+            self.frameCount += 1
+            if self.frameCount >= 60:
+                self.frameCount = 0
+                self.timer += 1
+            end
+        end
+
+        let i = 0
+        while i < len(self.particles):
+            self.particles[i].update()
+            if self.particles[i].life <= 0.0:
+                self.particles.pop(i)
+            else:
+                i += 1
+            end
+        end
+    end
+
+    draw():
+        rl.withDrawing(fn():
+            rl.clearBackground([15, 15, 20, 255])
+
+            rl.drawRectangle(0, 0, SCREEN_WIDTH, TOP_BAR_HEIGHT, [22, 22, 28, 255])
+            rl.drawLineEx(rl.vec2(0, TOP_BAR_HEIGHT - 2), rl.vec2(SCREEN_WIDTH, TOP_BAR_HEIGHT - 2), 2.0, [0, 180, 240, 255])
+
+            rl.drawText("MINES", 20, 15, 12, rl.GRAY)
+            rl.drawText(str(self.minesLeft), 20, 32, 22, [255, 60, 80, 255])
+
+            rl.drawText("TIME", SCREEN_WIDTH - 80, 15, 12, rl.GRAY)
+            rl.drawText(str(self.timer), SCREEN_WIDTH - 80, 32, 22, [255, 200, 0, 255])
+
+            let faceX = SCREEN_WIDTH // 2 - 20
+            let faceY = TOP_BAR_HEIGHT // 2 - 20
+            rl.drawRectangle(faceX, faceY, 40, 40, [32, 32, 40, 255])
+            rl.drawRectangleLines(faceX, faceY, 40, 40, [0, 180, 240, 255])
+
+            match self.state:
+                case STATE_PLAYING: rl.drawText(":)", faceX + 13, faceY + 11, 20, rl.GOLD)
+                case STATE_LOST:    rl.drawText("X(", faceX + 11, faceY + 11, 20, [255, 50, 50, 255])
+                default:            rl.drawText("B)", faceX + 11, faceY + 11, 20, rl.LIME)
+            end
+
+            let mx = rl.getMouseX()
+            let my = rl.getMouseY()
+
+            for col in 0..(COLS - 1):
+                for row in 0..(ROWS - 1):
+                    let cx = col * CELL_SIZE
+                    let cy = row * CELL_SIZE + TOP_BAR_HEIGHT
+
+                    if self.revealed[col][row] == 1:
+                        if self.mines[col][row] == 1:
+                            let mineBg = (col == self.explodedCol and row == self.explodedRow)
+                                ? [255, 50, 50, 255] else [35, 35, 45, 255]
+                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, mineBg)
+                            rl.drawCircle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 7, [10, 10, 15, 255])
+                            rl.drawCircle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 4, [255, 60, 80, 255])
+                        else:
+                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [22, 22, 28, 255])
+                            rl.drawRectangleLines(cx, cy, CELL_SIZE, CELL_SIZE, [30, 30, 36, 255])
+
+                            let numMines = self.neighborMines[col][row]
+                            if numMines > 0:
+                                let numColor = (numMines >= 1 and numMines <= 7)
+                                    ? NUMBER_COLORS[numMines - 1] else rl.GRAY
+                                rl.drawText(str(numMines), cx + 11, cy + 7, 18, numColor)
+                            end
+                        end
+                    else:
+                        rl.drawRectangleGradientV(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [45, 50, 65, 255], [30, 35, 48, 255])
+                        rl.drawRectangleLines(cx, cy, CELL_SIZE, CELL_SIZE, [55, 60, 80, 255])
+
+                        if mx >= cx and mx < cx + CELL_SIZE and my >= cy and my < cy + CELL_SIZE:
+                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [0, 180, 240, 40])
+                        end
+
+                        if self.flagged[col][row] == 1:
+                            let fx = cx + CELL_SIZE // 2
+                            let fy = cy + CELL_SIZE // 2
+                            rl.drawLine(fx - 4, fy + 7, fx + 5, fy + 7, rl.RAYWHITE)
+                            rl.drawLine(fx, fy - 7, fx, fy + 7, rl.RAYWHITE)
+                            rl.drawTriangle(
+                                rl.vec2(fx, fy - 6),
+                                rl.vec2(fx, fy + 1),
+                                rl.vec2(fx - 6, fy - 2),
+                                [255, 60, 80, 255]
+                            )
+                        end
+                    end
+                end
+            end
+
+            for p in self.particles:
+                p.draw()
+            end
+
+            if self.state == STATE_LOST:
+                rl.drawRectangle(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
+                rl.drawRectangleLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [255, 50, 50, 255])
+                rl.drawText("MISSION FAILED", SCREEN_WIDTH // 2 - 85, SCREEN_HEIGHT // 2 - 18, 20, [255, 50, 50, 255])
+                rl.drawText("Press R to reboot", SCREEN_WIDTH // 2 - 50, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
+            elif self.state == STATE_WON:
+                rl.drawRectangle(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
+                rl.drawRectangleLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, rl.LIME)
+                rl.drawText("SYSTEM SECURED", SCREEN_WIDTH // 2 - 90, SCREEN_HEIGHT // 2 - 18, 20, rl.LIME)
+                rl.drawText("Press R to loop", SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
+            end
+        end)
+    end
+
+    run(maxFrames = 0):
+        try:
+            let frames = 0
+            while !rl.windowShouldClose():
+                self.handleInput()
+                self.update()
+                self.draw()
+                frames += 1
+                if maxFrames > 0 and frames >= maxFrames:
+                    break
+                end
+            end
+        finally:
+            rl.closeWindow()
+        end
+    end
+end
+
+let isTest = "--test" in sys.argv()
+let game = new Minesweeper(isTest)
+if isTest:
+    game.placeMines(0, 0)
+    game.revealCell(0, 0)
+    game.toggleFlag(1, 1)
+end
+game.run(isTest ? 5 else 0)

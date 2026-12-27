@@ -1,0 +1,350 @@
+# packages/raylib/core.zera - Window, Modes, Camera, Timing, Shaders, Compression & Hashes.
+
+import "./native.zera" as nat
+import "./colors.zera" as col
+import "./math.zera" as rmath
+import "./constants.zera" as k
+
+let _rl = nat._rl
+
+let VERSION = _rl.VERSION
+
+# ---- OOP Shader & AutomationEvents ----
+
+class Shader:
+    init(vsFileOrHandle = Null, fsFile = Null, _raw = False):
+        if _raw:
+            self._handle = vsFileOrHandle
+        else:
+            self._handle = _rl.loadShader(nat.resolveAssetPath(vsFileOrHandle), nat.resolveAssetPath(fsFile))
+        end
+    end
+
+    isValid():
+        return _rl.isShaderValid(self._handle)
+    end
+
+    location(uniformName):
+        return _rl.getShaderLocation(self._handle, uniformName)
+    end
+
+    attribLocation(attribName):
+        return _rl.getShaderLocationAttrib(self._handle, attribName)
+    end
+
+    setValue(loc, value, uniformType):
+        match uniformType:
+            case k.SHADER_UNIFORM_VEC2, k.SHADER_UNIFORM_VEC3, k.SHADER_UNIFORM_VEC4:
+                _rl.setShaderValue(self._handle, loc, rmath.rawArg(value), uniformType)
+            default:
+                _rl.setShaderValue(self._handle, loc, value, uniformType)
+        end
+    end
+
+    setMatrix(loc, mat):
+        _rl.setShaderValueMatrix(self._handle, loc, mat)
+    end
+
+    setTexture(loc, tex):
+        let h = isInstance(tex) ? tex._handle else tex
+        _rl.setShaderValueTexture(self._handle, loc, h)
+    end
+
+    unload():
+        _rl.unloadShader(self._handle)
+    end
+end
+
+fn loadShader(vsFile = Null, fsFile = Null):
+    return new Shader(vsFile, fsFile)
+end
+
+fn loadShaderFromMemory(vsCode = Null, fsCode = Null):
+    return new Shader(_rl.loadShaderFromMemory(vsCode, fsCode), Null, True)
+end
+
+class AutomationEvents:
+    init(path = Null):
+        self._handle = _rl.loadAutomationEventList(nat.resolveAssetPath(path))
+    end
+
+    setActive():
+        _rl.setAutomationEventList(self._handle)
+    end
+
+    exportList(path):
+        return _rl.exportAutomationEventList(self._handle, path)
+    end
+
+    unload():
+        _rl.unloadAutomationEventList(self._handle)
+    end
+end
+
+# ---- Window & Monitor ----
+
+let initWindow               = _rl.initWindow
+let closeWindow              = _rl.closeWindow
+let windowShouldClose        = _rl.windowShouldClose
+let isWindowReady            = _rl.isWindowReady
+let isWindowFullscreen       = _rl.isWindowFullscreen
+let isWindowHidden           = _rl.isWindowHidden
+let isWindowMinimized        = _rl.isWindowMinimized
+let isWindowMaximized        = _rl.isWindowMaximized
+let isWindowFocused          = _rl.isWindowFocused
+let isWindowResized          = _rl.isWindowResized
+let isWindowState            = _rl.isWindowState
+let setWindowState           = _rl.setWindowState
+let clearWindowState         = _rl.clearWindowState
+let toggleFullscreen         = _rl.toggleFullscreen
+let toggleBorderlessWindowed = _rl.toggleBorderlessWindowed
+let maximizeWindow           = _rl.maximizeWindow
+let minimizeWindow           = _rl.minimizeWindow
+let restoreWindow            = _rl.restoreWindow
+let setWindowTitle           = _rl.setWindowTitle
+let setWindowPosition        = _rl.setWindowPosition
+let setWindowMonitor         = _rl.setWindowMonitor
+let setWindowMinSize         = _rl.setWindowMinSize
+let setWindowMaxSize         = _rl.setWindowMaxSize
+let setWindowSize            = _rl.setWindowSize
+let setWindowOpacity         = _rl.setWindowOpacity
+let setWindowFocused         = _rl.setWindowFocused
+let getScreenWidth           = _rl.getScreenWidth
+let getScreenHeight          = _rl.getScreenHeight
+let getRenderWidth           = _rl.getRenderWidth
+let getRenderHeight          = _rl.getRenderHeight
+let getMonitorCount          = _rl.getMonitorCount
+let getCurrentMonitor        = _rl.getCurrentMonitor
+let getMonitorWidth          = _rl.getMonitorWidth
+let getMonitorHeight         = _rl.getMonitorHeight
+let getMonitorPhysicalWidth  = _rl.getMonitorPhysicalWidth
+let getMonitorPhysicalHeight = _rl.getMonitorPhysicalHeight
+let getMonitorRefreshRate    = _rl.getMonitorRefreshRate
+let getMonitorName           = _rl.getMonitorName
+let setClipboardText         = _rl.setClipboardText
+let getClipboardText         = _rl.getClipboardText
+let enableEventWaiting       = _rl.enableEventWaiting
+let disableEventWaiting      = _rl.disableEventWaiting
+
+fn setWindowIcon(img):
+    let h = isInstance(img) ? img._handle else img
+    _rl.setWindowIcon(h)
+end
+
+fn getMonitorPosition(monitor):
+    return rmath.wrapVec2(_rl.getMonitorPosition(monitor))
+end
+
+fn getWindowPosition():
+    return rmath.wrapVec2(_rl.getWindowPosition())
+end
+
+fn getWindowScaleDPI():
+    return rmath.wrapVec2(_rl.getWindowScaleDPI())
+end
+
+# ---- Cursor ----
+
+let showCursor       = _rl.showCursor
+let hideCursor       = _rl.hideCursor
+let isCursorHidden   = _rl.isCursorHidden
+let enableCursor     = _rl.enableCursor
+let disableCursor    = _rl.disableCursor
+let isCursorOnScreen = _rl.isCursorOnScreen
+
+# ---- Drawing & Modes ----
+
+fn clearBackground(c):
+    _rl.clearBackground(col.rawColor(c))
+end
+
+let beginDrawing = _rl.beginDrawing
+let endDrawing   = _rl.endDrawing
+
+fn beginMode2D(cam):
+    _rl.beginMode2D(rmath.rawArg(cam))
+end
+let endMode2D = _rl.endMode2D
+
+fn beginMode3D(cam):
+    _rl.beginMode3D(rmath.rawArg(cam))
+end
+let endMode3D = _rl.endMode3D
+
+fn beginTextureMode(target):
+    let h = isInstance(target) ? target._handle else target
+    _rl.beginTextureMode(h)
+end
+let endTextureMode = _rl.endTextureMode
+
+fn beginShaderMode(shader):
+    let h = isInstance(shader) ? shader._handle else shader
+    _rl.beginShaderMode(h)
+end
+let endShaderMode = _rl.endShaderMode
+
+let beginBlendMode   = _rl.beginBlendMode
+let endBlendMode     = _rl.endBlendMode
+let beginScissorMode = _rl.beginScissorMode
+let endScissorMode   = _rl.endScissorMode
+
+# ---- RAII Scope Helpers (using try/finally + first-class functions) ----
+
+fn withWindow(width, height, title, bodyFn, fps = 60):
+    initWindow(width, height, title)
+    if fps > 0:
+        _rl.setTargetFPS(fps)
+    end
+    try:
+        return bodyFn()
+    finally:
+        closeWindow()
+    end
+end
+
+fn withDrawing(bodyFn):
+    beginDrawing()
+    try:
+        return bodyFn()
+    finally:
+        endDrawing()
+    end
+end
+
+fn withMode2D(cam, bodyFn):
+    beginMode2D(cam)
+    try:
+        return bodyFn()
+    finally:
+        endMode2D()
+    end
+end
+
+fn withMode3D(cam, bodyFn):
+    beginMode3D(cam)
+    try:
+        return bodyFn()
+    finally:
+        endMode3D()
+    end
+end
+
+fn withTextureMode(target, bodyFn):
+    beginTextureMode(target)
+    try:
+        return bodyFn()
+    finally:
+        endTextureMode()
+    end
+end
+
+fn withShaderMode(shader, bodyFn):
+    beginShaderMode(shader)
+    try:
+        return bodyFn()
+    finally:
+        endShaderMode()
+    end
+end
+
+fn withBlendMode(mode, bodyFn):
+    beginBlendMode(mode)
+    try:
+        return bodyFn()
+    finally:
+        endBlendMode()
+    end
+end
+
+fn withScissorMode(x, y, width, height, bodyFn):
+    beginScissorMode(x, y, width, height)
+    try:
+        return bodyFn()
+    finally:
+        endScissorMode()
+    end
+end
+
+# ---- Screen-Space & Camera Updates ----
+
+fn getScreenToWorldRay(pos, cam):
+    return rmath.wrapRay(_rl.getScreenToWorldRay(rmath.rawArg(pos), rmath.rawArg(cam)))
+end
+
+fn getScreenToWorldRayEx(pos, cam, width, height):
+    return rmath.wrapRay(_rl.getScreenToWorldRayEx(rmath.rawArg(pos), rmath.rawArg(cam), width, height))
+end
+
+fn getWorldToScreen(pos, cam):
+    return rmath.wrapVec2(_rl.getWorldToScreen(rmath.rawArg(pos), rmath.rawArg(cam)))
+end
+
+fn getWorldToScreenEx(pos, cam, width, height):
+    return rmath.wrapVec2(_rl.getWorldToScreenEx(rmath.rawArg(pos), rmath.rawArg(cam), width, height))
+end
+
+fn getWorldToScreen2D(pos, cam):
+    return rmath.wrapVec2(_rl.getWorldToScreen2D(rmath.rawArg(pos), rmath.rawArg(cam)))
+end
+
+fn getScreenToWorld2D(pos, cam):
+    return rmath.wrapVec2(_rl.getScreenToWorld2D(rmath.rawArg(pos), rmath.rawArg(cam)))
+end
+
+fn getCameraMatrix(cam):
+    return _rl.getCameraMatrix(rmath.rawArg(cam))
+end
+
+fn getCameraMatrix2D(cam):
+    return _rl.getCameraMatrix2D(rmath.rawArg(cam))
+end
+
+fn updateCamera(cam, mode):
+    let updated = _rl.updateCamera(rmath.rawArg(cam), mode)
+    if isInstance(cam):
+        cam.position = rmath.wrapVec3(updated["position"])
+        cam.target = rmath.wrapVec3(updated["target"])
+        cam.up = rmath.wrapVec3(updated["up"])
+        cam.fovy = updated["fovy"]
+        cam.projection = updated["projection"]
+        return cam
+    end
+    return updated
+end
+
+fn updateCameraPro(cam, movement, rotation, zoom = 0.0):
+    let updated = _rl.updateCameraPro(rmath.rawArg(cam), rmath.rawArg(movement), rmath.rawArg(rotation), zoom)
+    if isInstance(cam):
+        cam.position = rmath.wrapVec3(updated["position"])
+        cam.target = rmath.wrapVec3(updated["target"])
+        cam.up = rmath.wrapVec3(updated["up"])
+        return cam
+    end
+    return updated
+end
+
+# ---- Timing, Random, Misc, Compression & Hashes ----
+
+let setTargetFPS              = _rl.setTargetFPS
+let getFrameTime              = _rl.getFrameTime
+let getTime                   = _rl.getTime
+let getFPS                    = _rl.getFPS
+let swapScreenBuffer          = _rl.swapScreenBuffer
+let pollInputEvents           = _rl.pollInputEvents
+let waitTime                  = _rl.waitTime
+let setRandomSeed             = _rl.setRandomSeed
+let getRandomValue            = _rl.getRandomValue
+let takeScreenshot            = _rl.takeScreenshot
+let setConfigFlags            = _rl.setConfigFlags
+let setTraceLogLevel          = _rl.setTraceLogLevel
+let openURL                   = _rl.openURL
+let compressData              = _rl.compressData
+let decompressData            = _rl.decompressData
+let encodeDataBase64          = _rl.encodeDataBase64
+let decodeDataBase64          = _rl.decodeDataBase64
+let computeCRC32              = _rl.computeCRC32
+let isFileDropped             = _rl.isFileDropped
+let loadDroppedFiles          = _rl.loadDroppedFiles
+let setAutomationEventBaseFrame = _rl.setAutomationEventBaseFrame
+let startAutomationEventRecording = _rl.startAutomationEventRecording
+let stopAutomationEventRecording  = _rl.stopAutomationEventRecording

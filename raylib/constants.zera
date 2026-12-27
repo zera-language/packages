@@ -1,0 +1,283 @@
+# packages/raylib/constants.zera - Raylib 5.5 enums & constants.
+
+# Window config flags
+const FLAG_VSYNC_HINT               = 64
+const FLAG_FULLSCREEN_MODE          = 2
+const FLAG_WINDOW_RESIZABLE         = 4
+const FLAG_WINDOW_UNDECORATED       = 8
+const FLAG_WINDOW_HIDDEN            = 128
+const FLAG_WINDOW_MINIMIZED         = 512
+const FLAG_WINDOW_MAXIMIZED         = 1024
+const FLAG_WINDOW_UNFOCUSED         = 2048
+const FLAG_WINDOW_TOPMOST           = 4096
+const FLAG_WINDOW_ALWAYS_RUN        = 256
+const FLAG_WINDOW_TRANSPARENT       = 16
+const FLAG_WINDOW_HIGHDPI           = 8192
+const FLAG_WINDOW_MOUSE_PASSTHROUGH = 16384
+const FLAG_BORDERLESS_WINDOWED_MODE = 32768
+const FLAG_MSAA_4X_HINT             = 32
+const FLAG_INTERLACED_HINT          = 65536
+
+# Trace log levels
+const LOG_ALL     = 0
+const LOG_TRACE   = 1
+const LOG_DEBUG   = 2
+const LOG_INFO    = 3
+const LOG_WARNING = 4
+const LOG_ERROR   = 5
+const LOG_FATAL   = 6
+const LOG_NONE    = 7
+
+# Blend modes
+const BLEND_ALPHA             = 0
+const BLEND_ADDITIVE          = 1
+const BLEND_MULTIPLIED        = 2
+const BLEND_ADD_COLORS        = 3
+const BLEND_SUBTRACT_COLORS   = 4
+const BLEND_ALPHA_PREMULTIPLY = 5
+const BLEND_CUSTOM            = 6
+const BLEND_CUSTOM_SEPARATE   = 7
+
+# Camera modes & projections
+const CAMERA_CUSTOM       = 0
+const CAMERA_FREE         = 1
+const CAMERA_ORBITAL      = 2
+const CAMERA_FIRST_PERSON = 3
+const CAMERA_THIRD_PERSON = 4
+
+const CAMERA_PERSPECTIVE  = 0
+const CAMERA_ORTHOGRAPHIC = 1
+
+# Texture filters & wrapping
+const TEXTURE_FILTER_POINT           = 0
+const TEXTURE_FILTER_BILINEAR        = 1
+const TEXTURE_FILTER_TRILINEAR       = 2
+const TEXTURE_FILTER_ANISOTROPIC_4X  = 3
+const TEXTURE_FILTER_ANISOTROPIC_8X  = 4
+const TEXTURE_FILTER_ANISOTROPIC_16X = 5
+
+const TEXTURE_WRAP_REPEAT        = 0
+const TEXTURE_WRAP_CLAMP         = 1
+const TEXTURE_WRAP_MIRROR_REPEAT = 2
+const TEXTURE_WRAP_MIRROR_CLAMP  = 3
+
+# Cubemap & NPatch & Font types
+const CUBEMAP_LAYOUT_AUTO_DETECT         = 0
+const CUBEMAP_LAYOUT_LINE_VERTICAL       = 1
+const CUBEMAP_LAYOUT_LINE_HORIZONTAL     = 2
+const CUBEMAP_LAYOUT_CROSS_THREE_BY_FOUR = 3
+const CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE = 4
+
+const NPATCH_NINE_PATCH             = 0
+const NPATCH_THREE_PATCH_VERTICAL   = 1
+const NPATCH_THREE_PATCH_HORIZONTAL = 2
+
+const FONT_DEFAULT = 0
+const FONT_BITMAP  = 1
+const FONT_SDF     = 2
+
+# Pixel formats
+const PIXELFORMAT_UNCOMPRESSED_GRAYSCALE    = 1
+const PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA   = 2
+const PIXELFORMAT_UNCOMPRESSED_R5G6B5       = 3
+const PIXELFORMAT_UNCOMPRESSED_R8G8B8       = 4
+const PIXELFORMAT_UNCOMPRESSED_R5G5B5A1     = 5
+const PIXELFORMAT_UNCOMPRESSED_R4G4B4A4     = 6
+const PIXELFORMAT_UNCOMPRESSED_R8G8B8A8     = 7
+const PIXELFORMAT_UNCOMPRESSED_R32          = 8
+const PIXELFORMAT_UNCOMPRESSED_R32G32B32    = 9
+const PIXELFORMAT_UNCOMPRESSED_R32G32B32A32 = 10
+
+# Material maps & Shader uniforms
+const MATERIAL_MAP_ALBEDO     = 0
+const MATERIAL_MAP_DIFFUSE    = 0
+const MATERIAL_MAP_METALNESS  = 1
+const MATERIAL_MAP_SPECULAR   = 1
+const MATERIAL_MAP_NORMAL     = 2
+const MATERIAL_MAP_ROUGHNESS  = 3
+const MATERIAL_MAP_OCCLUSION  = 4
+const MATERIAL_MAP_EMISSION   = 5
+const MATERIAL_MAP_HEIGHT     = 6
+const MATERIAL_MAP_CUBEMAP    = 7
+const MATERIAL_MAP_IRRADIANCE = 8
+const MATERIAL_MAP_PREFILTER  = 9
+const MATERIAL_MAP_BRDF       = 10
+
+const SHADER_UNIFORM_FLOAT     = 0
+const SHADER_UNIFORM_VEC2      = 1
+const SHADER_UNIFORM_VEC3      = 2
+const SHADER_UNIFORM_VEC4      = 3
+const SHADER_UNIFORM_INT       = 4
+const SHADER_UNIFORM_IVEC2     = 5
+const SHADER_UNIFORM_IVEC3     = 6
+const SHADER_UNIFORM_IVEC4     = 7
+const SHADER_UNIFORM_SAMPLER2D = 8
+
+# Gestures
+const GESTURE_NONE        = 0
+const GESTURE_TAP         = 1
+const GESTURE_DOUBLETAP   = 2
+const GESTURE_HOLD        = 4
+const GESTURE_DRAG        = 8
+const GESTURE_SWIPE_RIGHT = 16
+const GESTURE_SWIPE_LEFT  = 32
+const GESTURE_SWIPE_UP    = 64
+const GESTURE_SWIPE_DOWN  = 128
+const GESTURE_PINCH_IN    = 256
+const GESTURE_PINCH_OUT   = 512
+
+# Keyboard keys
+const KEY_NULL          = 0
+const KEY_APOSTROPHE    = 39
+const KEY_COMMA         = 44
+const KEY_MINUS         = 45
+const KEY_PERIOD        = 46
+const KEY_SLASH         = 47
+const KEY_ZERO          = 48
+const KEY_ONE           = 49
+const KEY_TWO           = 50
+const KEY_THREE         = 51
+const KEY_FOUR          = 52
+const KEY_FIVE          = 53
+const KEY_SIX           = 54
+const KEY_SEVEN         = 55
+const KEY_EIGHT         = 56
+const KEY_NINE          = 57
+const KEY_SEMICOLON     = 59
+const KEY_EQUAL         = 61
+const KEY_A             = 65
+const KEY_B             = 66
+const KEY_C             = 67
+const KEY_D             = 68
+const KEY_E             = 69
+const KEY_F             = 70
+const KEY_G             = 71
+const KEY_H             = 72
+const KEY_I             = 73
+const KEY_J             = 74
+const KEY_K             = 75
+const KEY_L             = 76
+const KEY_M             = 77
+const KEY_N             = 78
+const KEY_O             = 79
+const KEY_P             = 80
+const KEY_Q             = 81
+const KEY_R             = 82
+const KEY_S             = 83
+const KEY_T             = 84
+const KEY_U             = 85
+const KEY_V             = 86
+const KEY_W             = 87
+const KEY_X             = 88
+const KEY_Y             = 89
+const KEY_Z             = 90
+const KEY_LEFT_BRACKET  = 91
+const KEY_BACKSLASH     = 92
+const KEY_RIGHT_BRACKET = 93
+const KEY_GRAVE         = 96
+const KEY_SPACE         = 32
+const KEY_ESCAPE        = 256
+const KEY_ENTER         = 257
+const KEY_TAB           = 258
+const KEY_BACKSPACE     = 259
+const KEY_INSERT        = 260
+const KEY_DELETE        = 261
+const KEY_RIGHT         = 262
+const KEY_LEFT          = 263
+const KEY_DOWN          = 264
+const KEY_UP            = 265
+const KEY_PAGE_UP       = 266
+const KEY_PAGE_DOWN     = 267
+const KEY_HOME          = 268
+const KEY_END           = 269
+const KEY_CAPS_LOCK     = 280
+const KEY_SCROLL_LOCK   = 281
+const KEY_NUM_LOCK      = 282
+const KEY_PRINT_SCREEN  = 283
+const KEY_PAUSE         = 284
+const KEY_F1            = 290
+const KEY_F2            = 291
+const KEY_F3            = 292
+const KEY_F4            = 293
+const KEY_F5            = 294
+const KEY_F6            = 295
+const KEY_F7            = 296
+const KEY_F8            = 297
+const KEY_F9            = 298
+const KEY_F10           = 299
+const KEY_F11           = 300
+const KEY_F12           = 301
+const KEY_LEFT_SHIFT    = 340
+const KEY_LEFT_CONTROL  = 341
+const KEY_LEFT_ALT      = 342
+const KEY_LEFT_SUPER    = 343
+const KEY_RIGHT_SHIFT   = 344
+const KEY_RIGHT_CONTROL = 345
+const KEY_RIGHT_ALT     = 346
+const KEY_RIGHT_SUPER   = 347
+const KEY_KB_MENU       = 348
+const KEY_KP_0          = 320
+const KEY_KP_1          = 321
+const KEY_KP_2          = 322
+const KEY_KP_3          = 323
+const KEY_KP_4          = 324
+const KEY_KP_5          = 325
+const KEY_KP_6          = 326
+const KEY_KP_7          = 327
+const KEY_KP_8          = 328
+const KEY_KP_9          = 329
+const KEY_KP_DECIMAL    = 330
+const KEY_KP_DIVIDE     = 331
+const KEY_KP_MULTIPLY   = 332
+const KEY_KP_SUBTRACT   = 333
+const KEY_KP_ADD        = 334
+const KEY_KP_ENTER      = 335
+const KEY_KP_EQUAL      = 336
+
+# Mouse buttons & cursors
+const MOUSE_BUTTON_LEFT    = 0
+const MOUSE_BUTTON_RIGHT   = 1
+const MOUSE_BUTTON_MIDDLE  = 2
+const MOUSE_BUTTON_SIDE    = 3
+const MOUSE_BUTTON_EXTRA   = 4
+const MOUSE_BUTTON_FORWARD = 5
+const MOUSE_BUTTON_BACK    = 6
+
+const MOUSE_CURSOR_DEFAULT       = 0
+const MOUSE_CURSOR_ARROW         = 1
+const MOUSE_CURSOR_IBEAM         = 2
+const MOUSE_CURSOR_CROSSHAIR     = 3
+const MOUSE_CURSOR_POINTING_HAND = 4
+const MOUSE_CURSOR_RESIZE_EW     = 5
+const MOUSE_CURSOR_RESIZE_NS     = 6
+const MOUSE_CURSOR_RESIZE_NWSE   = 7
+const MOUSE_CURSOR_RESIZE_NESW   = 8
+const MOUSE_CURSOR_RESIZE_ALL    = 9
+const MOUSE_CURSOR_NOT_ALLOWED   = 10
+
+# Gamepad buttons & axes
+const GAMEPAD_BUTTON_UNKNOWN          = 0
+const GAMEPAD_BUTTON_LEFT_FACE_UP     = 1
+const GAMEPAD_BUTTON_LEFT_FACE_RIGHT  = 2
+const GAMEPAD_BUTTON_LEFT_FACE_DOWN   = 3
+const GAMEPAD_BUTTON_LEFT_FACE_LEFT   = 4
+const GAMEPAD_BUTTON_RIGHT_FACE_UP    = 5
+const GAMEPAD_BUTTON_RIGHT_FACE_RIGHT = 6
+const GAMEPAD_BUTTON_RIGHT_FACE_DOWN  = 7
+const GAMEPAD_BUTTON_RIGHT_FACE_LEFT  = 8
+const GAMEPAD_BUTTON_LEFT_TRIGGER_1   = 9
+const GAMEPAD_BUTTON_LEFT_TRIGGER_2   = 10
+const GAMEPAD_BUTTON_RIGHT_TRIGGER_1  = 11
+const GAMEPAD_BUTTON_RIGHT_TRIGGER_2  = 12
+const GAMEPAD_BUTTON_MIDDLE_LEFT      = 13
+const GAMEPAD_BUTTON_MIDDLE           = 14
+const GAMEPAD_BUTTON_MIDDLE_RIGHT     = 15
+const GAMEPAD_BUTTON_LEFT_THUMB       = 16
+const GAMEPAD_BUTTON_RIGHT_THUMB      = 17
+
+const GAMEPAD_AXIS_LEFT_X        = 0
+const GAMEPAD_AXIS_LEFT_Y        = 1
+const GAMEPAD_AXIS_RIGHT_X       = 2
+const GAMEPAD_AXIS_RIGHT_Y       = 3
+const GAMEPAD_AXIS_LEFT_TRIGGER  = 4
+const GAMEPAD_AXIS_RIGHT_TRIGGER = 5

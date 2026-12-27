@@ -1,0 +1,339 @@
+# [ Snake Game - Audio Master Edition ] - Zera + raylib 5.5
+import raylib as rl
+import math
+import sys
+
+const SCREEN_WIDTH  = 800
+const SCREEN_HEIGHT = 450
+const GRID_SIZE     = 20
+const GRID_W        = SCREEN_WIDTH // GRID_SIZE
+const GRID_H        = SCREEN_HEIGHT // GRID_SIZE
+
+const STATE_MENU     = 0
+const STATE_PLAYING  = 1
+const STATE_PAUSED   = 2
+const STATE_GAMEOVER = 3
+
+class Particle:
+    init(x, y, c):
+        self.x = x
+        self.y = y
+        self.vx = rl.getRandomValue(-100, 100) / 20.0
+        self.vy = rl.getRandomValue(-100, 100) / 20.0
+        self.life = 1.0
+        self.color = c
+    end
+
+    update():
+        self.x += self.vx
+        self.y += self.vy
+        self.life -= 0.05
+    end
+
+    draw():
+        let alpha = int(self.life * 255.0)
+        rl.drawRectangle(self.x, self.y, 4, 4, [self.color[0], self.color[1], self.color[2], alpha])
+    end
+end
+
+class Snake:
+    init():
+        self.body = [[10, 10], [9, 10], [8, 10]]
+        self.direction = [1, 0]
+        self.growing = False
+    end
+
+    update():
+        let head = self.body[0]
+        let newHead = [head[0] + self.direction[0], head[1] + self.direction[1]]
+        self.body.insert(0, newHead)
+        if !self.growing:
+            self.body.pop()
+        else:
+            self.growing = False
+        end
+    end
+
+    draw(time):
+        let bodyLength = len(self.body)
+        for i, segment in self.body:
+            let factor = 1.0 - (float(i) / float(bodyLength)) * 0.4
+            let size = float(GRID_SIZE - 1) * factor
+            let offset = (float(GRID_SIZE - 1) - size) / 2.0
+
+            let segColor = rl.GREEN
+            if i == 0:
+                segColor = rl.LIME
+                let glow = math.sin(time * 10.0) * 2.0 + 4.0
+                rl.drawCircleLines(
+                    segment[0] * GRID_SIZE + GRID_SIZE // 2,
+                    segment[1] * GRID_SIZE + GRID_SIZE // 2,
+                    float(GRID_SIZE // 2) + glow,
+                    [0, 255, 0, 150]
+                )
+            end
+
+            rl.drawRectangle(
+                float(segment[0] * GRID_SIZE) + offset,
+                float(segment[1] * GRID_SIZE) + offset,
+                size, size, segColor
+            )
+        end
+    end
+
+    changeDirection(x, y):
+        if x != 0 and self.direction[0] == 0:
+            self.direction = [x, y]
+        end
+        if y != 0 and self.direction[1] == 0:
+            self.direction = [x, y]
+        end
+    end
+
+    checkCollision():
+        let head = self.body[0]
+        if head[0] < 0 or head[0] >= GRID_W or head[1] < 0 or head[1] >= GRID_H:
+            return True
+        end
+        for i in 1..(len(self.body) - 1):
+            let segment = self.body[i]
+            if head[0] == segment[0] and head[1] == segment[1]:
+                return True
+            end
+        end
+        return False
+    end
+end
+
+class SnakeGame:
+    init(headless = False):
+        if headless:
+            rl.setTraceLogLevel(rl.LOG_NONE)
+            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+        end
+        rl.initWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Snake Master + Sound - Zera + raylib")
+        rl.setTargetFPS(60)
+
+        rl.initAudioDevice()
+        self.audioReady = rl.isAudioDeviceReady()
+        self.eatSound = Null
+        self.deathSound = Null
+        if self.audioReady:
+            self.eatSound = new rl.Sound("eat.wav")
+            self.deathSound = new rl.Sound("death.wav")
+        end
+
+        self.highScore = 0
+        self.totalTime = 0.0
+        self.state = STATE_MENU
+        self.particles = []
+        self.reset()
+    end
+
+    reset():
+        self.snake = new Snake()
+        self.spawnFood()
+        self.score = 0
+        self.frameCounter = 0
+        self.speed = 10
+        self.scorePopTime = 0
+        self.shakeTime = 0
+        self.particles = []
+    end
+
+    spawnFood():
+        do:
+            self.food = [
+                rl.getRandomValue(0, GRID_W - 1),
+                rl.getRandomValue(0, GRID_H - 1)
+            ]
+            let occupied = False
+            for segment in self.snake.body:
+                if segment[0] == self.food[0] and segment[1] == self.food[1]:
+                    occupied = True
+                    break
+                end
+            end
+            if !occupied:
+                return
+            end
+        while (True)
+    end
+
+    createExplosion(gx, gy, c):
+        let px = gx * GRID_SIZE + GRID_SIZE // 2
+        let py = gy * GRID_SIZE + GRID_SIZE // 2
+        for i in 0..14:
+            self.particles.append(new Particle(px, py, c))
+        end
+    end
+
+    handleInput():
+        match self.state:
+            case STATE_MENU:
+                if rl.isKeyPressed(rl.KEY_ENTER):
+                    self.state = STATE_PLAYING
+                    self.reset()
+                end
+            case STATE_PLAYING:
+                if rl.isKeyPressed(rl.KEY_UP):    self.snake.changeDirection(0, -1) end
+                if rl.isKeyPressed(rl.KEY_DOWN):  self.snake.changeDirection(0, 1)  end
+                if rl.isKeyPressed(rl.KEY_LEFT):  self.snake.changeDirection(-1, 0) end
+                if rl.isKeyPressed(rl.KEY_RIGHT): self.snake.changeDirection(1, 0)  end
+                if rl.isKeyPressed(rl.KEY_P):     self.state = STATE_PAUSED        end
+            case STATE_PAUSED:
+                if rl.isKeyPressed(rl.KEY_P) or rl.isKeyPressed(rl.KEY_ENTER):
+                    self.state = STATE_PLAYING
+                end
+            case STATE_GAMEOVER:
+                if rl.isKeyPressed(rl.KEY_R) or rl.isKeyPressed(rl.KEY_ENTER):
+                    self.state = STATE_PLAYING
+                    self.reset()
+                end
+                if rl.isKeyPressed(rl.KEY_ESCAPE):
+                    self.state = STATE_MENU
+                end
+        end
+    end
+
+    update():
+        self.totalTime += rl.getFrameTime()
+
+        let i = 0
+        while i < len(self.particles):
+            self.particles[i].update()
+            if self.particles[i].life <= 0.0:
+                self.particles.pop(i)
+            else:
+                i += 1
+            end
+        end
+
+        if self.state != STATE_PLAYING:
+            return
+        end
+
+        self.frameCounter += 1
+        if self.scorePopTime > 0:
+            self.scorePopTime -= 1
+        end
+
+        if self.frameCounter >= self.speed:
+            self.frameCounter = 0
+            self.snake.update()
+
+            let head = self.snake.body[0]
+            if head[0] == self.food[0] and head[1] == self.food[1]:
+                self.snake.growing = True
+                self.score += 10
+                self.scorePopTime = 30
+                if !isNull(self.eatSound): self.eatSound.play() end
+                self.createExplosion(self.food[0], self.food[1], [255, 100, 100, 255])
+
+                if self.score > self.highScore:
+                    self.highScore = self.score
+                end
+                if self.score % 50 == 0 and self.speed > 3:
+                    self.speed -= 1
+                end
+                self.spawnFood()
+            end
+
+            if self.snake.checkCollision():
+                self.state = STATE_GAMEOVER
+                self.shakeTime = 15
+                if !isNull(self.deathSound): self.deathSound.play() end
+                self.createExplosion(head[0], head[1], [255, 0, 0, 255])
+            end
+        end
+    end
+
+    drawGrid():
+        for i in 0..GRID_W:
+            rl.drawLine(i * GRID_SIZE, 0, i * GRID_SIZE, SCREEN_HEIGHT, [20, 20, 20, 255])
+        end
+        for j in 0..GRID_H:
+            rl.drawLine(0, j * GRID_SIZE, SCREEN_WIDTH, j * GRID_SIZE, [20, 20, 20, 255])
+        end
+    end
+
+    draw():
+        rl.withDrawing(fn():
+            rl.clearBackground([5, 5, 5, 255])
+            self.drawGrid()
+
+            for p in self.particles:
+                p.draw()
+            end
+
+            match self.state:
+                case STATE_MENU:
+                    rl.drawText("SNAKE MASTER", SCREEN_WIDTH // 2 - 160, SCREEN_HEIGHT // 2 - 80, 45, rl.GOLD)
+                    let pulse = math.sin(self.totalTime * 4.0) * 6.0
+                    rl.drawText("Press [ ENTER ]..Start", SCREEN_WIDTH // 2 - 130, SCREEN_HEIGHT // 2 + 30 + pulse, 20, rl.RAYWHITE)
+                    rl.drawText("AUDIO ENABLED", SCREEN_WIDTH // 2 - 55, SCREEN_HEIGHT // 2 + 120, 15, rl.LIME)
+
+                case STATE_PLAYING, STATE_PAUSED:
+                    let pulse = math.sin(self.totalTime * 8.0) * 4.0
+                    rl.drawRectangle(
+                        float(self.food[0] * GRID_SIZE) - pulse / 2.0,
+                        float(self.food[1] * GRID_SIZE) - pulse / 2.0,
+                        float(GRID_SIZE - 1) + pulse,
+                        float(GRID_SIZE - 1) + pulse,
+                        rl.RED
+                    )
+                    self.snake.draw(self.totalTime)
+
+                    if self.scorePopTime > 0:
+                        let head = self.snake.body[0]
+                        rl.drawText("+10", head[0] * GRID_SIZE, head[1] * GRID_SIZE - 20, 20, [255, 255, 0, 200])
+                    end
+
+                    rl.drawText("Score: ${self.score}", 20, 20, 20, rl.YELLOW)
+                    rl.drawText("Best: ${self.highScore}", 20, 45, 15, rl.GOLD)
+
+                    if self.state == STATE_PAUSED:
+                        rl.drawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, [0, 0, 0, 150])
+                        rl.drawText("PAUSED", SCREEN_WIDTH // 2 - 80, SCREEN_HEIGHT // 2 - 20, 40, rl.RAYWHITE)
+                    end
+
+                case STATE_GAMEOVER:
+                    rl.drawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, [0, 0, 0, 220])
+                    rl.drawText("GAME OVER", SCREEN_WIDTH // 2 - 120, SCREEN_HEIGHT // 2 - 60, 40, rl.RED)
+                    rl.drawText("Score: ${self.score}", SCREEN_WIDTH // 2 - 50, SCREEN_HEIGHT // 2 + 10, 25, rl.YELLOW)
+                    rl.drawText("Press [ R ]..Restart", SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 100, 20, rl.GREEN)
+            end
+        end)
+    end
+
+    run(maxFrames = 0):
+        try:
+            let frames = 0
+            while !rl.windowShouldClose():
+                self.handleInput()
+                self.update()
+                self.draw()
+                frames += 1
+                if maxFrames > 0 and frames >= maxFrames:
+                    break
+                end
+            end
+        finally:
+            if !isNull(self.eatSound): self.eatSound.unload() end
+            if !isNull(self.deathSound): self.deathSound.unload() end
+            if self.audioReady: rl.closeAudioDevice() end
+            rl.closeWindow()
+        end
+    end
+end
+
+let isTest = "--test" in sys.argv()
+let game = new SnakeGame(isTest)
+if isTest:
+    if game.audioReady and (!game.eatSound.isValid() or !game.deathSound.isValid()):
+        throw new ValueError("Expected snake audio assets to load via script-relative auto path resolution.")
+    end
+    game.state = STATE_PLAYING
+    game.createExplosion(5, 5, rl.GOLD)
+end
+game.run(isTest ? 5 else 0)

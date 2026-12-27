@@ -1,0 +1,374 @@
+# Comprehensive verification test for the modular Zera raylib 5.5 package.
+# Uses stdlib modules (assert, math, fs, path, json, datetime, random) + Zera features
+# (OOP classes, default/rest args, do/while, match, try/finally, lambdas, closures).
+
+import assert
+import math
+import fs
+import path
+import json
+import datetime
+import random
+import raylib
+from raylib import *
+
+setTraceLogLevel(LOG_NONE)
+let startTime = datetime.monotonic()
+
+# ---------------------------------------------------------------------------
+# 1. Submodule namespaces & constants / colors / math OOP classes
+# ---------------------------------------------------------------------------
+assert.isTrue(isString(raylib.VERSION) and len(raylib.VERSION) > 0)
+assert.equal(raylib.constants.KEY_SPACE, 32)
+assert.equal(raylib.colors.RED, [230, 41, 55, 255])
+
+let c = new Color(100, 150, 200, 255)
+assert.equal(c.toArray(), [100, 150, 200, 255])
+assert.isTrue(c.fade(0.5).a >= 127 and c.fade(0.5).a <= 128)
+assert.isTrue(colorIsEqual(c, [100, 150, 200]))
+assert.isTrue(colorToInt(WHITE) > 0)
+let norm = colorNormalize(WHITE)
+assert.equal([norm["x"], norm["y"], norm["z"], norm["w"]], [1.0, 1.0, 1.0, 1.0])
+let hsv = colorToHSV(RED)
+let fromHsv = colorFromHSV(hsv["x"], hsv["y"], hsv["z"])
+assert.isTrue(fromHsv[0] >= 225)
+let lerped = colorLerp(BLACK, WHITE, 0.5)
+assert.isTrue(lerped[0] >= 127 and lerped[0] <= 128)
+assert.isTrue(getPixelDataSize(16, 16, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) == 1024)
+
+# Vector & Rect & Camera math
+let v1 = vec2(3, 4)
+let v2 = vec2(6, 8)
+assert.equal(v1.length(), 5.0)
+assert.equal(v1.distanceTo(v2), 5.0)
+assert.equal(v1.add(v2).toArray(), [9, 12])
+assert.equal(v2.sub(v1).toArray(), [3, 4])
+assert.equal(v1.dot(v2), 50)
+let vn = v1.normalized()
+assert.isTrue(math.abs(vn.length() - 1.0) < 0.0001)
+
+let u1 = vec3(1, 0, 0)
+let u2 = vec3(0, 1, 0)
+assert.equal(u1.cross(u2).toArray(), [0, 0, 1])
+assert.equal(u1.lerp(u2, 0.5).toArray(), [0.5, 0.5, 0.0])
+
+let r = rect(10, 20, 100, 50)
+assert.isTrue(r.contains(vec2(50, 40)))
+assert.isFalse(r.contains(vec2(200, 40)))
+assert.equal(r.center().toArray(), [60.0, 45.0])
+
+# ---------------------------------------------------------------------------
+# 2. Compression, Base64, CRC32 & Random
+# ---------------------------------------------------------------------------
+let payload = "Zera + raylib 5.5 compression test repeated repeated repeated!"
+let compressed = compressData(payload)
+assert.isTrue(isString(compressed) and len(compressed) > 0)
+assert.equal(decompressData(compressed), payload)
+
+let b64 = encodeDataBase64("ZeraRaylib")
+assert.equal(decodeDataBase64(b64), "ZeraRaylib")
+assert.isTrue(computeCRC32(payload) != 0)
+
+setRandomSeed(42)
+let rv = getRandomValue(10, 20)
+assert.isTrue(rv >= 10 and rv <= 20)
+
+# ---------------------------------------------------------------------------
+# 3. 2D & 3D Collisions + Splines (CPU)
+# ---------------------------------------------------------------------------
+assert.isTrue(checkCollisionRecs(rect(0, 0, 20, 20), rect(10, 10, 20, 20)))
+assert.isFalse(checkCollisionRecs(rect(0, 0, 10, 10), rect(50, 50, 10, 10)))
+assert.isTrue(checkCollisionCircles(vec2(0, 0), 10, vec2(15, 0), 6))
+assert.isTrue(checkCollisionCircleRec(vec2(15, 15), 10, rect(0, 0, 20, 20)))
+assert.isTrue(checkCollisionCircleLine(vec2(5, 5), 3, vec2(0, 5), vec2(10, 5)))
+assert.isTrue(checkCollisionPointRec(vec2(5, 5), rect(0, 0, 10, 10)))
+assert.isTrue(checkCollisionPointCircle(vec2(3, 4), vec2(0, 0), 6))
+assert.isTrue(checkCollisionPointTriangle(vec2(2, 2), vec2(0, 0), vec2(10, 0), vec2(0, 10)))
+assert.isTrue(checkCollisionPointLine(vec2(5, 5), vec2(0, 5), vec2(10, 5), 2))
+assert.isTrue(checkCollisionPointPoly(vec2(5, 5), [vec2(0, 0), vec2(10, 0), vec2(10, 10), vec2(0, 10)]))
+let lineHit = checkCollisionLines(vec2(0, 0), vec2(10, 10), vec2(0, 10), vec2(10, 0))
+assert.notNull(lineHit)
+assert.isTrue(math.abs(lineHit.x - 5.0) < 0.01 and math.abs(lineHit.y - 5.0) < 0.01)
+let overlap = getCollisionRec(rect(0, 0, 20, 20), rect(10, 5, 20, 20))
+assert.equal([overlap.x, overlap.y, overlap.width, overlap.height], [10.0, 5.0, 10.0, 15.0])
+
+let sp = getSplinePointLinear(vec2(0, 0), vec2(100, 50), 0.5)
+assert.equal([sp.x, sp.y], [50.0, 25.0])
+assert.notNull(getSplinePointBezierQuad(vec2(0, 0), vec2(5, 10), vec2(10, 0), 0.5))
+assert.notNull(getSplinePointCatmullRom(vec2(0, 0), vec2(10, 10), vec2(20, 10), vec2(30, 0), 0.5))
+
+# 3D Collisions & Raycasts
+assert.isTrue(checkCollisionSpheres(vec3(0, 0, 0), 2, vec3(3, 0, 0), 2))
+assert.isTrue(checkCollisionBoxes(boundingBox(vec3(0, 0, 0), vec3(2, 2, 2)), boundingBox(vec3(1, 1, 1), vec3(3, 3, 3))))
+assert.isTrue(checkCollisionBoxSphere(boundingBox(vec3(-1, -1, -1), vec3(1, 1, 1)), vec3(1.5, 0, 0), 1.0))
+
+let testRay = ray(vec3(0, 0, -5), vec3(0, 0, 1))
+let rcSphere = getRayCollisionSphere(testRay, vec3(0, 0, 0), 1.0)
+assert.isTrue(rcSphere["hit"] and math.abs(rcSphere["distance"] - 4.0) < 0.01)
+let rcBox = getRayCollisionBox(testRay, boundingBox(vec3(-1, -1, -1), vec3(1, 1, 1)))
+assert.isTrue(rcBox["hit"])
+let rcTri = getRayCollisionTriangle(testRay, vec3(-2, -2, 0), vec3(2, -2, 0), vec3(0, 2, 0))
+assert.isTrue(rcTri["hit"])
+let rcQuad = getRayCollisionQuad(testRay, vec3(-1, 1, 0), vec3(-1, -1, 0), vec3(1, -1, 0), vec3(1, 1, 0))
+assert.isTrue(rcQuad["hit"])
+
+# ---------------------------------------------------------------------------
+# 4. CPU Image Generation, Manipulation, Export & Text Utilities
+# ---------------------------------------------------------------------------
+let tmpDir = "build/_test_rl_tmp"
+if !fs.exists(tmpDir):
+    import dir
+    dir.create(tmpDir)
+end
+let imgPath = path.join(tmpDir, "test_img.png")
+let objPath = path.join(tmpDir, "test_cube.obj")
+
+let img = genImageChecked(64, 64, 16, 16, RED, BLUE)
+assert.isTrue(img.isValid() and img.width() == 64 and img.height() == 64)
+img.drawCircle(32, 32, 12, GOLD)
+img.drawRectangle(4, 4, 10, 10, GREEN)
+img.drawLine(0, 0, 63, 63, WHITE)
+img.drawText("Z", 8, 8, 10, BLACK)
+assert.equal(img.getColor(30, 32), GOLD)
+assert.equal(img.getColor(0, 0), WHITE)
+
+let imgCopy = img.copy()
+imgCopy.flipHorizontal()
+imgCopy.flipVertical()
+imgCopy.rotateCW()
+imgCopy.rotateCCW()
+imgCopy.resize(32, 32)
+assert.equal([imgCopy.width(), imgCopy.height()], [32, 32])
+imgCopy.colorGrayscale()
+imgCopy.colorContrast(10.0)
+imgCopy.colorBrightness(-10)
+imgCopy.blurGaussian(1)
+assert.isTrue(imgCopy.exportPng(imgPath))
+imgCopy.unload()
+
+let reloadedImg = loadImage(imgPath)
+assert.isTrue(reloadedImg.isValid() and reloadedImg.width() == 32)
+reloadedImg.unload()
+img.unload()
+
+# Other procedural image generators
+for procImg in [
+    genImageGradientLinear(32, 32, 45, RED, BLUE),
+    genImageGradientRadial(32, 32, 0.5, WHITE, BLACK),
+    genImageGradientSquare(32, 32, 0.5, GREEN, DARKBLUE),
+    genImageWhiteNoise(32, 32, 0.5),
+    genImagePerlinNoise(32, 32, 0, 0, 2.0),
+    genImageCellular(32, 32, 8),
+    imageText("Zera", 16, WHITE)
+]:
+    assert.isTrue(procImg.isValid())
+    procImg.unload()
+end
+
+# Text case & codepoint utilities
+assert.equal(textToUpper("zera"), "ZERA")
+assert.equal(textToLower("ZERA"), "zera")
+assert.equal(textToPascal("hello_world"), "HelloWorld")
+assert.equal(textToSnake("helloWorld"), "hello_world")
+assert.equal(textToCamel("hello_world"), "helloWorld")
+assert.equal(getCodepointCount("Zera🚀"), 5)
+assert.equal(len(loadCodepoints("ABC")), 3)
+
+# ---------------------------------------------------------------------------
+# 5. Hidden GPU Window: 2D Shapes, Fonts, RenderTexture, Shader, 3D Meshes & Models
+# ---------------------------------------------------------------------------
+setConfigFlags(FLAG_WINDOW_HIDDEN)
+withWindow(320, 240, "Zera Raylib Full Test", fn():
+    assert.isTrue(isWindowReady())
+    assert.equal([getScreenWidth(), getScreenHeight()], [320, 240])
+    assert.isTrue(getMonitorCount() >= 1)
+    assert.notNull(getMonitorPosition(0))
+    assert.notNull(getWindowPosition())
+    assert.notNull(getWindowScaleDPI())
+    setWindowTitle("Zera Test Updated")
+
+    # Textures & RenderTexture
+    let texImg = genImageChecked(64, 64, 8, 8, SKYBLUE, DARKBLUE)
+    let tex = texImg.toTexture()
+    texImg.unload()
+    assert.isTrue(tex.isValid() and tex.width() == 64 and tex.height() == 64)
+    tex.setFilter(TEXTURE_FILTER_BILINEAR)
+    tex.setWrap(TEXTURE_WRAP_REPEAT)
+
+    let rt = new RenderTexture(160, 120)
+    assert.isTrue(rt.isValid() and rt.textureId() > 0)
+
+    # Custom fragment shader from memory
+    let fsCode = "#version 330\nin vec2 fragTexCoord;\nin vec4 fragColor;\nout vec4 finalColor;\nuniform float alphaScale;\nvoid main() {\n    finalColor = vec4(fragColor.rgb, fragColor.a * alphaScale);\n}\n"
+    let sh = loadShaderFromMemory(Null, fsCode)
+    assert.isTrue(sh.isValid())
+    let loc = sh.location("alphaScale")
+    if loc >= 0:
+        sh.setValue(loc, 0.85, SHADER_UNIFORM_FLOAT)
+    end
+
+    # Font
+    let font = getFontDefault()
+    assert.isTrue(font.isValid() and font.baseSize() > 0 and font.glyphCount() > 0)
+    let txtSize = font.measure("Zera 1.0", 20.0, 1.0)
+    assert.isTrue(txtSize.x > 0 and txtSize.y > 0)
+
+    # 3D Meshes & Models & Material & Raycast on Mesh
+    let cubeMesh = genMeshCube(2.0, 2.0, 2.0)
+    assert.isTrue(cubeMesh.vertexCount() > 0 and cubeMesh.triangleCount() > 0)
+    assert.isTrue(cubeMesh.exportObj(objPath))
+    let rcMesh = getRayCollisionMesh(testRay, cubeMesh)
+    assert.isTrue(rcMesh["hit"])
+    let model = cubeMesh.toModel()
+    assert.isTrue(model.isValid())
+    let mbb = model.boundingBox()
+    assert.isTrue(mbb.max.x >= 0.99)
+
+    let cam2 = camera2D(vec2(160, 120), vec2(0, 0), 0.0, 1.0)
+    let cam3 = camera3D(vec3(4, 4, 4), vec3(0, 0, 0), vec3(0, 1, 0), 45.0, CAMERA_PERSPECTIVE)
+    let w2s = getWorldToScreen2D(vec2(10, 20), cam2)
+    let s2w = getScreenToWorld2D(w2s, cam2)
+    assert.isTrue(math.abs(s2w.x - 10.0) < 0.01 and math.abs(s2w.y - 20.0) < 0.01)
+    assert.equal(len(getCameraMatrix(cam3)), 16)
+    assert.equal(len(getCameraMatrix2D(cam2)), 16)
+
+    # Render into RenderTexture + Screen
+    withTextureMode(rt, fn():
+        clearBackground(DARKBLUE)
+        withMode2D(cam2, fn():
+            drawCircle(0, 0, 20, GOLD)
+            drawRectangleRounded(rect(-30, -10, 60, 20), 0.4, 6, GREEN)
+            drawPoly(vec2(40, 0), 6, 15.0, 15.0, ORANGE)
+            drawSplineCatmullRom([vec2(-50, 0), vec2(-20, 20), vec2(20, -20), vec2(50, 0)], 2.0, WHITE)
+        end)
+    end)
+
+    withDrawing(fn():
+        clearBackground(RAYWHITE)
+        withBlendMode(BLEND_ALPHA, fn():
+            withShaderMode(sh, fn():
+                tex.drawEx(vec2(10, 10), 0.0, 1.0, WHITE)
+            end)
+        end)
+        withScissorMode(0, 0, 160, 120, fn():
+            rt.drawRec(rect(0, 0, 160, -120), vec2(0, 0), WHITE)
+        end)
+        withMode3D(cam3, fn():
+            drawGrid(6, 1.0)
+            drawCube(vec3(0, 0, 0), 1.0, 1.0, 1.0, RED)
+            drawSphere(vec3(2, 0, 0), 0.5, BLUE)
+            drawCylinder(vec3(-2, 0, 0), 0.4, 0.4, 1.0, 8, GREEN)
+            model.draw(vec3(0, 1.5, 0), 0.4, WHITE)
+            model.drawWires(vec3(0, 1.5, 0), 0.42, BLACK)
+        end)
+        drawText("Zera Raylib 5.5", 10, 10, 20, BLACK)
+        font.draw("Modular", vec2(10, 36), 18.0, 1.0, DARKBLUE)
+        drawFPS(10, 210)
+    end)
+
+    # Check input queries safely without failing
+    assert.isTrue(isBool(isKeyUp(KEY_SPACE)))
+    assert.isTrue(isBool(isMouseButtonUp(MOUSE_BUTTON_LEFT)))
+    assert.notNull(getMousePosition())
+    assert.isTrue(isInt(getTouchPointCount()))
+    assert.isTrue(isBool(isGamepadAvailable(0)))
+
+    # Exercise AutomationEvents
+    let autoEv = new AutomationEvents()
+    autoEv.setActive()
+    startAutomationEventRecording()
+    stopAutomationEventRecording()
+    autoEv.unload()
+
+    model.unload()
+    sh.unload()
+    rt.unload()
+    tex.unload()
+end, 60)
+assert.isFalse(isWindowReady())
+
+# ---------------------------------------------------------------------------
+# 6. Audio Subsystem (Procedural WAV + AudioDevice + Wave + Sound + AudioStream)
+# ---------------------------------------------------------------------------
+fn writeU16LE(bytes, v):
+    bytes.append(v & 255)
+    bytes.append((v >> 8) & 255)
+end
+fn writeU32LE(bytes, v):
+    bytes.append(v & 255)
+    bytes.append((v >> 8) & 255)
+    bytes.append((v >> 16) & 255)
+    bytes.append((v >> 24) & 255)
+end
+
+# Build minimal 80-sample ASCII-clean 8-bit mono WAV via stdlib `fs` + `do/while`
+let wavPath = path.join(tmpDir, "beep.wav")
+let sr8 = 8000
+let n8 = 80
+let asciiWav = []
+for ch in [82, 73, 70, 70]: asciiWav.append(ch) end
+writeU32LE(asciiWav, 36 + n8)
+for ch in [87, 65, 86, 69, 102, 109, 116, 32]: asciiWav.append(ch) end
+writeU32LE(asciiWav, 16)
+writeU16LE(asciiWav, 1)
+writeU16LE(asciiWav, 1)
+writeU32LE(asciiWav, sr8)
+writeU32LE(asciiWav, sr8)
+writeU16LE(asciiWav, 1)
+writeU16LE(asciiWav, 8)
+for ch in [100, 97, 116, 97]: asciiWav.append(ch) end
+writeU32LE(asciiWav, n8)
+
+let k = 0
+do:
+    asciiWav.append(64 + (k % 16))
+    k += 1
+while (k < n8)
+fs.write(wavPath, asciiWav.map(fn(b): return chr(b) end).join(""))
+
+let w = loadWave(wavPath)
+assert.isTrue(w.isValid())
+let wInfo = w.info()
+assert.equal([wInfo["sampleRate"], wInfo["channels"]], [8000, 1])
+let wCopy = w.copy()
+wCopy.crop(0, 40)
+wCopy.format(44100, 16, 1)
+assert.isTrue(wCopy.exportWav(path.join(tmpDir, "beep_out.wav")))
+
+withAudioDevice(fn():
+    if isAudioDeviceReady():
+        setMasterVolume(0.5)
+        assert.isTrue(math.abs(getMasterVolume() - 0.5) < 0.05)
+
+        let snd = wCopy.toSound()
+        assert.isTrue(snd.isValid())
+        snd.setVolume(0.2)
+        snd.setPitch(1.0)
+        snd.setPan(0.5)
+        let alias = snd.alias()
+        assert.isTrue(alias.isValid())
+        alias.unload()
+        snd.unload()
+
+        let stream = loadAudioStream(44100, 16, 1)
+        assert.isTrue(stream.isValid())
+        stream.update([0, 1000, 2000, 1000, 0, -1000, -2000, -1000])
+        stream.setVolume(0.3)
+        stream.stop()
+        stream.unload()
+    end
+end)
+wCopy.unload()
+w.unload()
+
+# Clean temporary test artifacts
+for f in [imgPath, objPath, wavPath, path.join(tmpDir, "beep_out.wav")]:
+    if fs.exists(f): fs.remove(f) end
+end
+import dir
+if fs.exists(tmpDir): dir.remove(tmpDir) end
+
+let elapsed = datetime.monotonic() - startTime
+let summary = json.encode({"raylib": raylib.VERSION, "elapsedMs": int(elapsed * 1000), "status": "ALL_OK"})
+assert.isTrue("ALL_OK" in summary)
+print("RAYLIB_FULL_TEST_OK " + summary)

@@ -1,0 +1,41 @@
+# Interactive raylib 5.5 2D + 3D showcase using Zera's modular `packages/raylib` wrapper.
+import math
+from raylib import *
+
+let cam3 = camera3D(vec3(5.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0), vec3(0.0, 1.0, 0.0), 45.0)
+let x = 140
+let dx = 3
+
+withWindow(800, 450, "Zera + raylib 5.5 Modular Showcase", fn():
+    let torusMesh = genMeshTorus(0.45, 1.3, 18, 28)
+    let torusModel = torusMesh.toModel()
+
+    while !windowShouldClose():
+        let t = getTime()
+        x += dx
+        if x > 660 or x < 140:
+            dx = -dx
+        end
+
+        withDrawing(fn():
+            clearBackground(DARKBLUE)
+
+            # 3D scene
+            withMode3D(cam3, fn():
+                drawGrid(10, 1.0)
+                torusModel.drawEx(vec3(0.0, 1.1, 0.0), vec3(0.0, 1.0, 0.0), t * 45.0, vec3(1.0, 1.0, 1.0), GOLD)
+                torusModel.drawWiresEx(vec3(0.0, 1.1, 0.0), vec3(0.0, 1.0, 0.0), t * 45.0, vec3(1.02, 1.02, 1.02), RAYWHITE)
+                drawSphere(vec3(math.cos(t) * 2.2, 0.5, math.sin(t) * 2.2), 0.35, SKYBLUE)
+            end)
+
+            # 2D HUD overlay
+            drawRectangleRounded(rect(16, 16, 360, 74), 0.25, 8, fade(BLACK, 0.55))
+            drawText("Zera + raylib ${VERSION}", 30, 26, 22, RAYWHITE)
+            drawText("2D HUD + 3D Mesh + Modular OOP", 30, 54, 16, GOLD)
+            drawCircle(x, 405, 18, LIME)
+            drawFPS(710, 16)
+        end)
+    end
+
+    torusModel.unload()
+end, 60)

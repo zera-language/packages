@@ -1,0 +1,137 @@
+# packages/raylib/colors.zera - Standard palette and color utilities.
+
+import "./native.zera" as nat
+let _rl = nat._rl
+
+const LIGHTGRAY  = [200, 200, 200, 255]
+const GRAY       = [130, 130, 130, 255]
+const DARKGRAY   = [80, 80, 80, 255]
+const YELLOW     = [253, 249, 0, 255]
+const GOLD       = [255, 203, 0, 255]
+const ORANGE     = [255, 161, 0, 255]
+const PINK       = [255, 109, 194, 255]
+const RED        = [230, 41, 55, 255]
+const MAROON     = [190, 33, 55, 255]
+const GREEN      = [0, 228, 48, 255]
+const LIME       = [0, 158, 47, 255]
+const DARKGREEN  = [0, 117, 44, 255]
+const SKYBLUE    = [102, 191, 255, 255]
+const BLUE       = [0, 121, 241, 255]
+const DARKBLUE   = [0, 82, 172, 255]
+const PURPLE     = [200, 122, 255, 255]
+const VIOLET     = [135, 60, 190, 255]
+const DARKPURPLE = [112, 31, 126, 255]
+const BEIGE      = [211, 176, 131, 255]
+const BROWN      = [127, 106, 79, 255]
+const DARKBROWN  = [76, 63, 47, 255]
+const WHITE      = [255, 255, 255, 255]
+const BLACK      = [0, 0, 0, 255]
+const BLANK      = [0, 0, 0, 0]
+const MAGENTA    = [255, 0, 255, 255]
+const RAYWHITE   = [245, 245, 245, 255]
+
+class Color:
+    init(r = 255, g = 255, b = 255, a = 255):
+        self.r = r
+        self.g = g
+        self.b = b
+        self.a = a
+    end
+
+    toArray():
+        return [self.r, self.g, self.b, self.a]
+    end
+
+    toMap():
+        return {"r": self.r, "g": self.g, "b": self.b, "a": self.a}
+    end
+
+    fade(alpha):
+        let c = _rl.fade(self.toArray(), alpha)
+        return new Color(c[0], c[1], c[2], c[3])
+    end
+
+    toInt():
+        return _rl.colorToInt(self.toArray())
+    end
+
+    toHSV():
+        return _rl.colorToHSV(self.toArray())
+    end
+
+    lerp(other, factor):
+        let o = isInstance(other) ? other.toArray() else other
+        let c = _rl.colorLerp(self.toArray(), o, factor)
+        return new Color(c[0], c[1], c[2], c[3])
+    end
+
+    toString():
+        return "Color(${self.r}, ${self.g}, ${self.b}, ${self.a})"
+    end
+end
+
+fn rawColor(c):
+    if isInstance(c):
+        return c.toArray()
+    end
+    return c
+end
+
+fn color(r, g, b, a = 255):
+    return [r, g, b, a]
+end
+
+fn rgba(r, g, b, a = 255):
+    return [r, g, b, a]
+end
+
+fn colorIsEqual(c1, c2):
+    return _rl.colorIsEqual(rawColor(c1), rawColor(c2))
+end
+
+fn fade(c, alpha):
+    return _rl.fade(rawColor(c), alpha)
+end
+
+fn colorToInt(c):
+    return _rl.colorToInt(rawColor(c))
+end
+
+fn colorNormalize(c):
+    return _rl.colorNormalize(rawColor(c))
+end
+
+let colorFromNormalized = _rl.colorFromNormalized
+
+fn colorToHSV(c):
+    return _rl.colorToHSV(rawColor(c))
+end
+
+let colorFromHSV = _rl.colorFromHSV
+
+fn colorTint(c, tint):
+    return _rl.colorTint(rawColor(c), rawColor(tint))
+end
+
+fn colorBrightness(c, factor):
+    return _rl.colorBrightness(rawColor(c), factor)
+end
+
+fn colorContrast(c, contrast):
+    return _rl.colorContrast(rawColor(c), contrast)
+end
+
+fn colorAlpha(c, alpha):
+    return _rl.colorAlpha(rawColor(c), alpha)
+end
+
+fn colorAlphaBlend(dst, src, tint):
+    return _rl.colorAlphaBlend(rawColor(dst), rawColor(src), rawColor(tint))
+end
+
+fn colorLerp(c1, c2, factor):
+    return _rl.colorLerp(rawColor(c1), rawColor(c2), factor)
+end
+
+let getColor = _rl.getColor
+let getPixelDataSize = _rl.getPixelDataSize

@@ -1,0 +1,317 @@
+# [ Conway's Game of Life ] - Zera + raylib 5.5
+import raylib as rl
+import random
+import sys
+
+const SCREEN_WIDTH     = 800
+const SCREEN_HEIGHT    = 580
+const GRID_SIZE        = 16
+const GRID_W           = SCREEN_WIDTH // GRID_SIZE   # 50 columns
+const GRID_H           = 480 // GRID_SIZE            # 30 rows
+const GRID_AREA_HEIGHT = GRID_H * GRID_SIZE          # 480 pixels
+
+class CellParticle:
+    init(x, y, c):
+        self.x = x
+        self.y = y
+        self.vx = rl.getRandomValue(-50, 50) / 10.0
+        self.vy = rl.getRandomValue(-50, 50) / 10.0
+        self.life = 1.0
+        self.color = c
+    end
+
+    update():
+        self.x += self.vx
+        self.y += self.vy
+        self.life -= 0.08
+    end
+
+    draw():
+        let alpha = int(self.life * 255.0)
+        rl.drawRectangle(self.x, self.y, 3, 3, [self.color[0], self.color[1], self.color[2], alpha])
+    end
+end
+
+class GameOfLife:
+    init(headless = False):
+        if headless:
+            rl.setTraceLogLevel(rl.LOG_NONE)
+            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+        end
+        rl.initWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Conway's Game of Life - Zera + raylib")
+        rl.setTargetFPS(60)
+
+        self.running = False
+        self.generation = 0
+        self.aliveCount = 0
+        self.speed = 3
+        self.updateInterval = 10
+        self.frameCount = 0
+        self.particles = []
+
+        self.grid = []
+        self.nextGrid = []
+        for i in 0..(GRID_W - 1):
+            let col = []
+            let nextCol = []
+            for j in 0..(GRID_H - 1):
+                col.append(0)
+                nextCol.append(0)
+            end
+            self.grid.append(col)
+            self.nextGrid.append(nextCol)
+        end
+
+        self.randomize()
+    end
+
+    clear():
+        for i in 0..(GRID_W - 1):
+            for j in 0..(GRID_H - 1):
+                self.grid[i][j] = 0
+                self.nextGrid[i][j] = 0
+            end
+        end
+        self.generation = 0
+        self.aliveCount = 0
+        self.particles = []
+    end
+
+    randomize():
+        self.clear()
+        let count = 0
+        for i in 0..(GRID_W - 1):
+            for j in 0..(GRID_H - 1):
+                if random.random() < 0.22:
+                    self.grid[i][j] = 1
+                    count += 1
+                end
+            end
+        end
+        self.aliveCount = count
+    end
+
+    spawnParticles(col, row):
+        if len(self.particles) > 150:
+            return
+        end
+        let px = col * GRID_SIZE + GRID_SIZE // 2
+        let py = row * GRID_SIZE + GRID_SIZE // 2
+        for i in 0..3:
+            self.particles.append(new CellParticle(px, py, [0, 240, 180, 255]))
+        end
+    end
+
+    countNeighbors(col, row):
+        let count = 0
+        for i in -1..1:
+            for j in -1..1:
+                if i == 0 and j == 0: continue end
+                let nCol = (col + i + GRID_W) % GRID_W
+                let nRow = (row + j + GRID_H) % GRID_H
+                if self.grid[nCol][nRow] == 1:
+                    count += 1
+                end
+            end
+        end
+        return count
+    end
+
+    step():
+        self.generation += 1
+        let currentAlive = 0
+
+        for x in 0..(GRID_W - 1):
+            for y in 0..(GRID_H - 1):
+                let neighbors = self.countNeighbors(x, y)
+                let cell = self.grid[x][y]
+
+                if cell == 1:
+                    if neighbors < 2 or neighbors > 3:
+                        self.nextGrid[x][y] = 0
+                    else:
+                        self.nextGrid[x][y] = 1
+                        currentAlive += 1
+                    end
+                else:
+                    if neighbors == 3:
+                        self.nextGrid[x][y] = 1
+                        currentAlive += 1
+                        self.spawnParticles(x, y)
+                    else:
+                        self.nextGrid[x][y] = 0
+                    end
+                end
+            end
+        end
+
+        self.grid, self.nextGrid = self.nextGrid, self.grid
+        self.aliveCount = currentAlive
+    end
+
+    updateSpeedInterval():
+        match self.speed:
+            case 1: self.updateInterval = 30
+            case 2: self.updateInterval = 20
+            case 3: self.updateInterval = 10
+            case 4: self.updateInterval = 5
+            case 5: self.updateInterval = 2
+            case 6: self.updateInterval = 1
+        end
+    end
+
+    handleInput():
+        if rl.isKeyPressed(rl.KEY_SPACE):
+            self.running = !self.running
+        end
+        if rl.isKeyPressed(rl.KEY_C):
+            self.clear()
+        end
+        if rl.isKeyPressed(rl.KEY_R):
+            self.randomize()
+        end
+        if rl.isKeyPressed(rl.KEY_S) and !self.running:
+            self.step()
+        end
+
+        if rl.isKeyPressed(rl.KEY_UP) and self.speed < 6:
+            self.speed += 1
+            self.updateSpeedInterval()
+        end
+        if rl.isKeyPressed(rl.KEY_DOWN) and self.speed > 1:
+            self.speed -= 1
+            self.updateSpeedInterval()
+        end
+
+        let mPressedL = rl.isMouseButtonDown(rl.MOUSE_BUTTON_LEFT)
+        let mPressedR = rl.isMouseButtonDown(rl.MOUSE_BUTTON_RIGHT)
+        if mPressedL or mPressedR:
+            let mx = rl.getMouseX()
+            let my = rl.getMouseY()
+            if mx >= 0 and mx < SCREEN_WIDTH and my >= 0 and my < GRID_AREA_HEIGHT:
+                let col = mx // GRID_SIZE
+                let row = my // GRID_SIZE
+                if col >= 0 and col < GRID_W and row >= 0 and row < GRID_H:
+                    if mPressedL:
+                        if self.grid[col][row] == 0:
+                            self.grid[col][row] = 1
+                            self.aliveCount += 1
+                            self.spawnParticles(col, row)
+                        end
+                    else:
+                        if self.grid[col][row] == 1:
+                            self.grid[col][row] = 0
+                            self.aliveCount -= 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    update():
+        let i = 0
+        while i < len(self.particles):
+            self.particles[i].update()
+            if self.particles[i].life <= 0.0:
+                self.particles.pop(i)
+            else:
+                i += 1
+            end
+        end
+
+        if !self.running:
+            return
+        end
+
+        self.frameCount += 1
+        if self.frameCount >= self.updateInterval:
+            self.frameCount = 0
+            self.step()
+        end
+    end
+
+    draw():
+        rl.withDrawing(fn():
+            rl.clearBackground([10, 10, 12, 255])
+
+            for i in 0..GRID_W:
+                rl.drawLine(i * GRID_SIZE, 0, i * GRID_SIZE, GRID_AREA_HEIGHT, [25, 25, 30, 255])
+            end
+            for j in 0..GRID_H:
+                rl.drawLine(0, j * GRID_SIZE, SCREEN_WIDTH, j * GRID_SIZE, [25, 25, 30, 255])
+            end
+
+            for col in 0..(GRID_W - 1):
+                for row in 0..(GRID_H - 1):
+                    if self.grid[col][row] == 1:
+                        let cx = col * GRID_SIZE
+                        let cy = row * GRID_SIZE
+                        rl.drawRectangleGradientV(cx + 1, cy + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 255], [0, 120, 240, 255])
+                    end
+                end
+            end
+
+            let mx = rl.getMouseX()
+            let my = rl.getMouseY()
+            if mx >= 0 and mx < SCREEN_WIDTH and my >= 0 and my < GRID_AREA_HEIGHT:
+                let hCol = mx // GRID_SIZE
+                let hRow = my // GRID_SIZE
+                if hCol >= 0 and hCol < GRID_W and hRow >= 0 and hRow < GRID_H:
+                    if self.grid[hCol][hRow] == 0:
+                        rl.drawRectangle(hCol * GRID_SIZE + 1, hRow * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 80])
+                    end
+                end
+            end
+
+            for p in self.particles:
+                p.draw()
+            end
+
+            let barY = GRID_AREA_HEIGHT
+            let barH = SCREEN_HEIGHT - barY
+            rl.drawRectangle(0, barY, SCREEN_WIDTH, barH, [18, 18, 22, 255])
+            rl.drawLineEx(rl.vec2(0, barY), rl.vec2(SCREEN_WIDTH, barY), 2.0, [0, 240, 180, 255])
+
+            rl.drawText("CONWAY'S GAME OF LIFE", 20, barY + 15, 18, rl.GOLD)
+            rl.drawText("Zera Engine + Raylib", 20, barY + 38, 11, rl.GRAY)
+
+            let stateText = self.running ? "RUNNING" else "PAUSED"
+            let stateColor = self.running ? rl.LIME else rl.ORANGE
+            rl.drawText("State: ${stateText}", 250, barY + 18, 14, stateColor)
+            rl.drawText("Generation: ${self.generation}", 250, barY + 38, 13, rl.RAYWHITE)
+            rl.drawText("Alive: ${self.aliveCount}", 250, barY + 58, 13, rl.RAYWHITE)
+
+            rl.drawText("Speed Level: ${self.speed}/6", 420, barY + 18, 13, rl.SKYBLUE)
+            rl.drawText("Interval: ${self.updateInterval} frames", 420, barY + 38, 12, rl.GRAY)
+
+            rl.drawText("[SPACE] Run/Pause  [C] Clear  [R] Random", 570, barY + 15, 11, rl.RAYWHITE)
+            rl.drawText("[S] Step Forward   [UP/DOWN] Speed", 570, barY + 33, 11, rl.RAYWHITE)
+            rl.drawText("[LEFT CLICK] Draw  [RIGHT CLICK] Erase", 570, barY + 51, 11, rl.RAYWHITE)
+        end)
+    end
+
+    run(maxFrames = 0):
+        try:
+            let frames = 0
+            while !rl.windowShouldClose():
+                self.handleInput()
+                self.update()
+                self.draw()
+                frames += 1
+                if maxFrames > 0 and frames >= maxFrames:
+                    break
+                end
+            end
+        finally:
+            rl.closeWindow()
+        end
+    end
+end
+
+let isTest = "--test" in sys.argv()
+let game = new GameOfLife(isTest)
+if isTest:
+    game.step()
+end
+game.run(isTest ? 5 else 0)

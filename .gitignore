@@ -1,0 +1,9 @@
+build/
+*.o
+*.d
+*.dll
+*.so
+*.dylib
+*.a
+.DS_Store
+Thumbs.db

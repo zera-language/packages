@@ -1,0 +1,25 @@
+# packages/raylib/init.zera - Comprehensive modular Raylib 5.5 wrapper for Zera.
+
+# Submodule namespaces (e.g. `raylib.shapes`, `raylib.colors`, `raylib.audio`, ...)
+import "./constants.zera" as constants
+import "./colors.zera"    as colors
+import "./math.zera"      as rlmath
+import "./core.zera"      as core
+import "./input.zera"     as input
+import "./shapes.zera"    as shapes
+import "./textures.zera"  as textures
+import "./text.zera"      as text
+import "./models.zera"    as models
+import "./audio.zera"     as audio
+
+# Top-level re-exports for convenient `import raylib` / `from raylib import *`
+from "./constants.zera" import *
+from "./colors.zera"    import *
+from "./math.zera"      import *
+from "./core.zera"      import *
+from "./input.zera"     import *
+from "./shapes.zera"    import *
+from "./textures.zera"  import *
+from "./text.zera"      import *
+from "./models.zera"    import *
+from "./audio.zera"     import *

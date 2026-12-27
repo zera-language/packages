@@ -1,0 +1,333 @@
+# packages/raylib/math.zera - Vectors, Rectangles, Rays, Cameras & Matrices.
+
+import math
+
+class Vec2:
+    init(x = 0.0, y = 0.0):
+        self.x = x
+        self.y = y
+    end
+
+    add(other):
+        return new Vec2(self.x + other.x, self.y + other.y)
+    end
+
+    sub(other):
+        return new Vec2(self.x - other.x, self.y - other.y)
+    end
+
+    scale(s):
+        return new Vec2(self.x * s, self.y * s)
+    end
+
+    dot(other):
+        return self.x * other.x + self.y * other.y
+    end
+
+    length():
+        return math.sqrt(self.x * self.x + self.y * self.y)
+    end
+
+    distanceTo(other):
+        let dx = self.x - other.x
+        let dy = self.y - other.y
+        return math.sqrt(dx * dx + dy * dy)
+    end
+
+    normalized():
+        let lenVal = self.length()
+        if lenVal == 0.0:
+            return new Vec2(0.0, 0.0)
+        end
+        return new Vec2(self.x / lenVal, self.y / lenVal)
+    end
+
+    lerp(other, t):
+        return new Vec2(self.x + (other.x - self.x) * t,
+                        self.y + (other.y - self.y) * t)
+    end
+
+    toArray():
+        return [self.x, self.y]
+    end
+
+    toMap():
+        return {"x": self.x, "y": self.y}
+    end
+
+    toString():
+        return "Vec2(${self.x}, ${self.y})"
+    end
+end
+
+class Vec3:
+    init(x = 0.0, y = 0.0, z = 0.0):
+        self.x = x
+        self.y = y
+        self.z = z
+    end
+
+    add(other):
+        return new Vec3(self.x + other.x, self.y + other.y, self.z + other.z)
+    end
+
+    sub(other):
+        return new Vec3(self.x - other.x, self.y - other.y, self.z - other.z)
+    end
+
+    scale(s):
+        return new Vec3(self.x * s, self.y * s, self.z * s)
+    end
+
+    dot(other):
+        return self.x * other.x + self.y * other.y + self.z * other.z
+    end
+
+    cross(other):
+        return new Vec3(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x
+        )
+    end
+
+    length():
+        return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
+    end
+
+    distanceTo(other):
+        let dx = self.x - other.x
+        let dy = self.y - other.y
+        let dz = self.z - other.z
+        return math.sqrt(dx * dx + dy * dy + dz * dz)
+    end
+
+    normalized():
+        let lenVal = self.length()
+        if lenVal == 0.0:
+            return new Vec3(0.0, 0.0, 0.0)
+        end
+        return new Vec3(self.x / lenVal, self.y / lenVal, self.z / lenVal)
+    end
+
+    lerp(other, t):
+        return new Vec3(self.x + (other.x - self.x) * t,
+                        self.y + (other.y - self.y) * t,
+                        self.z + (other.z - self.z) * t)
+    end
+
+    toArray():
+        return [self.x, self.y, self.z]
+    end
+
+    toMap():
+        return {"x": self.x, "y": self.y, "z": self.z}
+    end
+
+    toString():
+        return "Vec3(${self.x}, ${self.y}, ${self.z})"
+    end
+end
+
+class Vec4:
+    init(x = 0.0, y = 0.0, z = 0.0, w = 0.0):
+        self.x = x
+        self.y = y
+        self.z = z
+        self.w = w
+    end
+
+    toArray():
+        return [self.x, self.y, self.z, self.w]
+    end
+
+    toMap():
+        return {"x": self.x, "y": self.y, "z": self.z, "w": self.w}
+    end
+end
+
+class Rect:
+    init(x = 0.0, y = 0.0, width = 0.0, height = 0.0):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    end
+
+    contains(pt):
+        let px = isInstance(pt) ? pt.x else pt[0]
+        let py = isInstance(pt) ? pt.y else pt[1]
+        return px >= self.x and px <= self.x + self.width and
+               py >= self.y and py <= self.y + self.height
+    end
+
+    center():
+        return new Vec2(self.x + self.width * 0.5, self.y + self.height * 0.5)
+    end
+
+    toArray():
+        return [self.x, self.y, self.width, self.height]
+    end
+
+    toMap():
+        return {"x": self.x, "y": self.y, "width": self.width, "height": self.height}
+    end
+
+    toString():
+        return "Rect(${self.x}, ${self.y}, ${self.width}, ${self.height})"
+    end
+end
+
+class Ray:
+    init(position = Null, direction = Null):
+        self.position = isNull(position) ? new Vec3(0, 0, 0) else wrapVec3(position)
+        self.direction = isNull(direction) ? new Vec3(0, 0, -1) else wrapVec3(direction)
+    end
+
+    toArray():
+        return [
+            self.position.x, self.position.y, self.position.z,
+            self.direction.x, self.direction.y, self.direction.z
+        ]
+    end
+end
+
+class BoundingBox:
+    init(minVec = Null, maxVec = Null):
+        self.min = isNull(minVec) ? new Vec3(0, 0, 0) else wrapVec3(minVec)
+        self.max = isNull(maxVec) ? new Vec3(1, 1, 1) else wrapVec3(maxVec)
+    end
+
+    toArray():
+        return [
+            self.min.x, self.min.y, self.min.z,
+            self.max.x, self.max.y, self.max.z
+        ]
+    end
+end
+
+class Camera2D:
+    init(offset = Null, target = Null, rotation = 0.0, zoom = 1.0):
+        self.offset = isNull(offset) ? new Vec2(0, 0) else wrapVec2(offset)
+        self.target = isNull(target) ? new Vec2(0, 0) else wrapVec2(target)
+        self.rotation = rotation
+        self.zoom = zoom
+    end
+
+    toArray():
+        return [
+            self.offset.x, self.offset.y,
+            self.target.x, self.target.y,
+            self.rotation, self.zoom
+        ]
+    end
+end
+
+class Camera3D:
+    init(position = Null, target = Null, up = Null, fovy = 45.0, projection = 0):
+        self.position = isNull(position) ? new Vec3(0, 0, 10) else wrapVec3(position)
+        self.target = isNull(target) ? new Vec3(0, 0, 0) else wrapVec3(target)
+        self.up = isNull(up) ? new Vec3(0, 1, 0) else wrapVec3(up)
+        self.fovy = fovy
+        self.projection = projection
+    end
+
+    toArray():
+        return [
+            self.position.x, self.position.y, self.position.z,
+            self.target.x, self.target.y, self.target.z,
+            self.up.x, self.up.y, self.up.z,
+            self.fovy, self.projection
+        ]
+    end
+end
+
+class NPatchInfo:
+    init(source = Null, left = 0, top = 0, right = 0, bottom = 0, layout = 0):
+        self.source = isNull(source) ? new Rect(0, 0, 0, 0) else wrapRect(source)
+        self.left = left
+        self.top = top
+        self.right = right
+        self.bottom = bottom
+        self.layout = layout
+    end
+
+    toArray():
+        return [
+            self.source.x, self.source.y, self.source.width, self.source.height,
+            self.left, self.top, self.right, self.bottom, self.layout
+        ]
+    end
+end
+
+# Factory functions for concise creation
+fn vec2(x = 0.0, y = 0.0): return new Vec2(x, y) end
+fn vec3(x = 0.0, y = 0.0, z = 0.0): return new Vec3(x, y, z) end
+fn vec4(x = 0.0, y = 0.0, z = 0.0, w = 0.0): return new Vec4(x, y, z, w) end
+fn rect(x = 0.0, y = 0.0, width = 0.0, height = 0.0): return new Rect(x, y, width, height) end
+fn ray(position = Null, direction = Null): return new Ray(position, direction) end
+fn boundingBox(minVec = Null, maxVec = Null): return new BoundingBox(minVec, maxVec) end
+fn camera2D(offset = Null, target = Null, rotation = 0.0, zoom = 1.0): return new Camera2D(offset, target, rotation, zoom) end
+fn camera3D(position = Null, target = Null, up = Null, fovy = 45.0, projection = 0): return new Camera3D(position, target, up, fovy, projection) end
+
+fn mat4Identity():
+    return [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0
+    ]
+end
+
+# Shared marshalers between Zera OOP types and C flat representations
+fn rawArg(v):
+    if isInstance(v):
+        return v.toArray()
+    end
+    return v
+end
+
+fn rawVec2List(pts):
+    return pts.map(fn(p): return rawArg(p) end)
+end
+
+fn rawVec3List(pts):
+    return pts.map(fn(p): return rawArg(p) end)
+end
+
+fn wrapVec2(v):
+    if isInstance(v): return v end
+    if isMap(v): return new Vec2(v["x"], v["y"]) end
+    return new Vec2(v[0], v[1])
+end
+
+fn wrapVec3(v):
+    if isInstance(v): return v end
+    if isMap(v): return new Vec3(v["x"], v["y"], v["z"]) end
+    return new Vec3(v[0], v[1], v[2])
+end
+
+fn wrapRect(r):
+    if isInstance(r): return r end
+    if isMap(r): return new Rect(r["x"], r["y"], r["width"], r["height"]) end
+    return new Rect(r[0], r[1], r[2], r[3])
+end
+
+fn wrapRay(r):
+    if isInstance(r): return r end
+    return new Ray(wrapVec3(r["position"]), wrapVec3(r["direction"]))
+end
+
+fn wrapBBox(b):
+    if isInstance(b): return b end
+    return new BoundingBox(wrapVec3(b["min"]), wrapVec3(b["max"]))
+end
+
+fn wrapRayCollision(rc):
+    return {
+        "hit": rc["hit"],
+        "distance": rc["distance"],
+        "point": wrapVec3(rc["point"]),
+        "normal": wrapVec3(rc["normal"])
+    }
+end

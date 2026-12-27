@@ -1,0 +1,253 @@
+# packages/raylib/shapes.zera - 2D Shapes, Splines & 2D Collision Detection.
+
+import "./native.zera" as nat
+import "./colors.zera" as col
+import "./math.zera" as rmath
+
+let _rl = nat._rl
+
+fn setShapesTexture(tex, source):
+    let h = isInstance(tex) ? tex._handle else tex
+    _rl.setShapesTexture(h, rmath.rawArg(source))
+end
+
+fn getShapesTextureRectangle():
+    return rmath.wrapRect(_rl.getShapesTextureRectangle())
+end
+
+fn drawPixel(x, y, c):
+    _rl.drawPixel(x, y, col.rawColor(c))
+end
+
+fn drawPixelV(pos, c):
+    _rl.drawPixelV(rmath.rawArg(pos), col.rawColor(c))
+end
+
+fn drawLine(x1, y1, x2, y2, c):
+    _rl.drawLine(x1, y1, x2, y2, col.rawColor(c))
+end
+
+fn drawLineV(p1, p2, c):
+    _rl.drawLineV(rmath.rawArg(p1), rmath.rawArg(p2), col.rawColor(c))
+end
+
+fn drawLineEx(p1, p2, thick, c):
+    _rl.drawLineEx(rmath.rawArg(p1), rmath.rawArg(p2), thick, col.rawColor(c))
+end
+
+fn drawLineStrip(points, c):
+    _rl.drawLineStrip(rmath.rawVec2List(points), col.rawColor(c))
+end
+
+fn drawLineBezier(p1, p2, thick, c):
+    _rl.drawLineBezier(rmath.rawArg(p1), rmath.rawArg(p2), thick, col.rawColor(c))
+end
+
+fn drawCircle(cx, cy, radius, c):
+    _rl.drawCircle(cx, cy, radius, col.rawColor(c))
+end
+
+fn drawCircleV(center, radius, c):
+    _rl.drawCircleV(rmath.rawArg(center), radius, col.rawColor(c))
+end
+
+fn drawCircleLines(cx, cy, radius, c):
+    _rl.drawCircleLines(cx, cy, radius, col.rawColor(c))
+end
+
+fn drawCircleLinesV(center, radius, c):
+    _rl.drawCircleLinesV(rmath.rawArg(center), radius, col.rawColor(c))
+end
+
+fn drawCircleGradient(cx, cy, radius, inner, outer):
+    _rl.drawCircleGradient(cx, cy, radius, col.rawColor(inner), col.rawColor(outer))
+end
+
+fn drawCircleSector(center, radius, startAngle, endAngle, segments, c):
+    _rl.drawCircleSector(rmath.rawArg(center), radius, startAngle, endAngle, segments, col.rawColor(c))
+end
+
+fn drawCircleSectorLines(center, radius, startAngle, endAngle, segments, c):
+    _rl.drawCircleSectorLines(rmath.rawArg(center), radius, startAngle, endAngle, segments, col.rawColor(c))
+end
+
+fn drawEllipse(cx, cy, rx, ry, c):
+    _rl.drawEllipse(cx, cy, rx, ry, col.rawColor(c))
+end
+
+fn drawEllipseLines(cx, cy, rx, ry, c):
+    _rl.drawEllipseLines(cx, cy, rx, ry, col.rawColor(c))
+end
+
+fn drawRing(center, innerRadius, outerRadius, startAngle, endAngle, segments, c):
+    _rl.drawRing(rmath.rawArg(center), innerRadius, outerRadius, startAngle, endAngle, segments, col.rawColor(c))
+end
+
+fn drawRingLines(center, innerRadius, outerRadius, startAngle, endAngle, segments, c):
+    _rl.drawRingLines(rmath.rawArg(center), innerRadius, outerRadius, startAngle, endAngle, segments, col.rawColor(c))
+end
+
+fn drawRectangle(x, y, width, height, c):
+    _rl.drawRectangle(x, y, width, height, col.rawColor(c))
+end
+
+fn drawRectangleV(pos, size, c):
+    _rl.drawRectangleV(rmath.rawArg(pos), rmath.rawArg(size), col.rawColor(c))
+end
+
+fn drawRectangleRec(rec, c):
+    _rl.drawRectangleRec(rmath.rawArg(rec), col.rawColor(c))
+end
+
+fn drawRectanglePro(rec, origin, rotation, c):
+    _rl.drawRectanglePro(rmath.rawArg(rec), rmath.rawArg(origin), rotation, col.rawColor(c))
+end
+
+fn drawRectangleGradientV(x, y, w, h, top, bottom):
+    _rl.drawRectangleGradientV(x, y, w, h, col.rawColor(top), col.rawColor(bottom))
+end
+
+fn drawRectangleGradientH(x, y, w, h, left, right):
+    _rl.drawRectangleGradientH(x, y, w, h, col.rawColor(left), col.rawColor(right))
+end
+
+fn drawRectangleGradientEx(rec, tl, bl, tr, br):
+    _rl.drawRectangleGradientEx(rmath.rawArg(rec), col.rawColor(tl), col.rawColor(bl), col.rawColor(tr), col.rawColor(br))
+end
+
+fn drawRectangleLines(x, y, w, h, c):
+    _rl.drawRectangleLines(x, y, w, h, col.rawColor(c))
+end
+
+fn drawRectangleLinesEx(rec, thick, c):
+    _rl.drawRectangleLinesEx(rmath.rawArg(rec), thick, col.rawColor(c))
+end
+
+fn drawRectangleRounded(rec, roundness, segments, c):
+    _rl.drawRectangleRounded(rmath.rawArg(rec), roundness, segments, col.rawColor(c))
+end
+
+fn drawRectangleRoundedLines(rec, roundness, segments, c):
+    _rl.drawRectangleRoundedLines(rmath.rawArg(rec), roundness, segments, col.rawColor(c))
+end
+
+fn drawRectangleRoundedLinesEx(rec, roundness, segments, thick, c):
+    _rl.drawRectangleRoundedLinesEx(rmath.rawArg(rec), roundness, segments, thick, col.rawColor(c))
+end
+
+fn drawTriangle(v1, v2, v3, c):
+    _rl.drawTriangle(rmath.rawArg(v1), rmath.rawArg(v2), rmath.rawArg(v3), col.rawColor(c))
+end
+
+fn drawTriangleLines(v1, v2, v3, c):
+    _rl.drawTriangleLines(rmath.rawArg(v1), rmath.rawArg(v2), rmath.rawArg(v3), col.rawColor(c))
+end
+
+fn drawTriangleFan(points, c):
+    _rl.drawTriangleFan(rmath.rawVec2List(points), col.rawColor(c))
+end
+
+fn drawTriangleStrip(points, c):
+    _rl.drawTriangleStrip(rmath.rawVec2List(points), col.rawColor(c))
+end
+
+fn drawPoly(center, sides, radius, rotation, c):
+    _rl.drawPoly(rmath.rawArg(center), sides, radius, rotation, col.rawColor(c))
+end
+
+fn drawPolyLines(center, sides, radius, rotation, c):
+    _rl.drawPolyLines(rmath.rawArg(center), sides, radius, rotation, col.rawColor(c))
+end
+
+fn drawPolyLinesEx(center, sides, radius, rotation, thick, c):
+    _rl.drawPolyLinesEx(rmath.rawArg(center), sides, radius, rotation, thick, col.rawColor(c))
+end
+
+# ---- Splines ----
+
+fn drawSplineLinear(points, thick, c):
+    _rl.drawSplineLinear(rmath.rawVec2List(points), thick, col.rawColor(c))
+end
+
+fn drawSplineBasis(points, thick, c):
+    _rl.drawSplineBasis(rmath.rawVec2List(points), thick, col.rawColor(c))
+end
+
+fn drawSplineCatmullRom(points, thick, c):
+    _rl.drawSplineCatmullRom(rmath.rawVec2List(points), thick, col.rawColor(c))
+end
+
+fn drawSplineBezierQuadratic(points, thick, c):
+    _rl.drawSplineBezierQuadratic(rmath.rawVec2List(points), thick, col.rawColor(c))
+end
+
+fn drawSplineBezierCubic(points, thick, c):
+    _rl.drawSplineBezierCubic(rmath.rawVec2List(points), thick, col.rawColor(c))
+end
+
+fn getSplinePointLinear(p1, p2, t):
+    return rmath.wrapVec2(_rl.getSplinePointLinear(rmath.rawArg(p1), rmath.rawArg(p2), t))
+end
+
+fn getSplinePointBasis(p1, p2, p3, p4, t):
+    return rmath.wrapVec2(_rl.getSplinePointBasis(rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3), rmath.rawArg(p4), t))
+end
+
+fn getSplinePointCatmullRom(p1, p2, p3, p4, t):
+    return rmath.wrapVec2(_rl.getSplinePointCatmullRom(rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3), rmath.rawArg(p4), t))
+end
+
+fn getSplinePointBezierQuad(p1, c2, p3, t):
+    return rmath.wrapVec2(_rl.getSplinePointBezierQuad(rmath.rawArg(p1), rmath.rawArg(c2), rmath.rawArg(p3), t))
+end
+
+fn getSplinePointBezierCubic(p1, c2, c3, p4, t):
+    return rmath.wrapVec2(_rl.getSplinePointBezierCubic(rmath.rawArg(p1), rmath.rawArg(c2), rmath.rawArg(c3), rmath.rawArg(p4), t))
+end
+
+# ---- 2D Collisions ----
+
+fn checkCollisionRecs(r1, r2):
+    return _rl.checkCollisionRecs(rmath.rawArg(r1), rmath.rawArg(r2))
+end
+
+fn checkCollisionCircles(c1, r1, c2, r2):
+    return _rl.checkCollisionCircles(rmath.rawArg(c1), r1, rmath.rawArg(c2), r2)
+end
+
+fn checkCollisionCircleRec(center, radius, rec):
+    return _rl.checkCollisionCircleRec(rmath.rawArg(center), radius, rmath.rawArg(rec))
+end
+
+fn checkCollisionCircleLine(center, radius, p1, p2):
+    return _rl.checkCollisionCircleLine(rmath.rawArg(center), radius, rmath.rawArg(p1), rmath.rawArg(p2))
+end
+
+fn checkCollisionPointRec(pt, rec):
+    return _rl.checkCollisionPointRec(rmath.rawArg(pt), rmath.rawArg(rec))
+end
+
+fn checkCollisionPointCircle(pt, center, radius):
+    return _rl.checkCollisionPointCircle(rmath.rawArg(pt), rmath.rawArg(center), radius)
+end
+
+fn checkCollisionPointTriangle(pt, p1, p2, p3):
+    return _rl.checkCollisionPointTriangle(rmath.rawArg(pt), rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3))
+end
+
+fn checkCollisionPointLine(pt, p1, p2, threshold = 2):
+    return _rl.checkCollisionPointLine(rmath.rawArg(pt), rmath.rawArg(p1), rmath.rawArg(p2), threshold)
+end
+
+fn checkCollisionPointPoly(pt, points):
+    return _rl.checkCollisionPointPoly(rmath.rawArg(pt), rmath.rawVec2List(points))
+end
+
+fn checkCollisionLines(s1, e1, s2, e2):
+    let hit = _rl.checkCollisionLines(rmath.rawArg(s1), rmath.rawArg(e1), rmath.rawArg(s2), rmath.rawArg(e2))
+    return isNull(hit) ? Null else rmath.wrapVec2(hit)
+end
+
+fn getCollisionRec(r1, r2):
+    return rmath.wrapRect(_rl.getCollisionRec(rmath.rawArg(r1), rmath.rawArg(r2)))
+end

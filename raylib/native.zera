@@ -1,0 +1,26 @@
+# Internal shared handle to the native raylib C plugin (resolves .dll/.so/.dylib automatically).
+import "./_raylib" as _rl
+import sys
+import path
+import fs
+
+# Resolves a relative asset path against active script directories (nearest caller first)
+# when not already found relative to the current working directory.
+fn resolveAssetPath(filePath):
+    if isNull(filePath) or !isString(filePath) or filePath == "":
+        return filePath
+    end
+    if path.isAbs(filePath) or fs.exists(filePath):
+        return filePath
+    end
+    let files = sys.callStackFiles()
+    for f in files:
+        if f != "":
+            let candidate = path.join(path.dirName(f), filePath)
+            if fs.exists(candidate):
+                return candidate
+            end
+        end
+    end
+    return filePath
+end
