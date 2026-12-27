@@ -4,7 +4,11 @@ Official native and Zera packages for the **Zera Programming Language**.
 
 ## Packages
 
-- [`raylib/`](raylib/) — Modular [raylib](https://www.raylib.com/) 5.5 binding for 2D/3D graphics, input, audio, text, shapes, and models, including 6 complete games and a 3D showcase under [`raylib/examples/`](raylib/examples/).
+- [`raylib/`](raylib/) — Modular [raylib](https://www.raylib.com/) 5.5 binding for 2D/3D graphics, input, audio, text, shapes, and models, including [`raylib/zpm.json`](raylib/zpm.json) and 6 complete games plus a 3D showcase under [`raylib/examples/`](raylib/examples/).
+
+## Package Manifest (`zpm.json`)
+
+Every package in this repository includes a `zpm.json` manifest defining package metadata (`name`, `version`, `license`, `author`, `repository`), runtime compatibility (`zera.version`, `zera.apiVersion`), Zera module entrypoint (`entry`, `modules`), dependencies (`dependencies`, `stdlibDependencies`), and optional native C plugin build targets (`native.plugin`, `native.sources`, `native.systemLibraries`, `native.build`) for Zera Package Manager (`zpm`).
 
 ## Building (`raylib`)
 
