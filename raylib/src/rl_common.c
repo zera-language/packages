@@ -1,5 +1,15 @@
 #include "rl_common.h"
 
+bool rl_checkArity(zeraVM* vm, int argc, int minA, int maxA, const char* fn) {
+    if (argc < minA || (maxA >= 0 && argc > maxA)) {
+        if (minA == maxA) {
+            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects %d argument(s), got %d.", fn, minA, argc);
+        }
+        return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects %d..%d argument(s), got %d.", fn, minA, maxA, argc);
+    }
+    return true;
+}
+
 unsigned char rl_clampByte(double v) {
     if (v < 0.0) return 0;
     if (v > 255.0) return 255;

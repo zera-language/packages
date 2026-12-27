@@ -1,62 +1,53 @@
-# packages/raylib/audio.zera - Audio Device, Wave, Sound, Music & AudioStream.
+# raylib Audio Module (audio.zera)
 
 import "./native.zera" as nat
-
 let _rl = nat._rl
 
-let initAudioDevice                 = _rl.initAudioDevice
-let closeAudioDevice                = _rl.closeAudioDevice
-let isAudioDeviceReady              = _rl.isAudioDeviceReady
-let setMasterVolume                 = _rl.setMasterVolume
-let getMasterVolume                 = _rl.getMasterVolume
-let setAudioStreamBufferSizeDefault = _rl.setAudioStreamBufferSizeDefault
-
-fn withAudioDevice(bodyFn):
-    initAudioDevice()
-    try:
-        return bodyFn()
-    finally:
-        closeAudioDevice()
-    end
-end
+# ---- Audio Device (Direct C Bindings) ----
+let openAudio          = _rl.openAudio
+let closeAudio         = _rl.closeAudio
+let audioReady         = _rl.audioReady
+let setVolume          = _rl.setVolume
+let volume             = _rl.volume
+let setAudioBufferSize = _rl.setAudioStreamBufferSizeDefault
 
 class Wave:
     init(pathOrHandle):
-        if isString(pathOrHandle):
-            self._handle = _rl.loadWave(nat.resolveAssetPath(pathOrHandle))
-        else:
+        if isHandle(pathOrHandle):
             self._handle = pathOrHandle
+        else:
+            self._handle = _rl.loadWave(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
-    isValid(): return _rl.isWaveValid(self._handle) end
+    valid(): return _rl.isWaveValid(self._handle) end
     info(): return _rl.waveInfo(self._handle) end
     copy(): return new Wave(_rl.waveCopy(self._handle)) end
-    crop(initSample, finalSample): _rl.waveCrop(self._handle, initSample, finalSample) end
+    crop(initFrame, finalFrame): _rl.waveCrop(self._handle, initFrame, finalFrame) end
     format(sampleRate = 44100, sampleSize = 16, channels = 1): _rl.waveFormat(self._handle, sampleRate, sampleSize, channels) end
-    exportWav(path): return _rl.exportWave(self._handle, path) end
+    export(path): return _rl.exportWave(self._handle, path) end
     toSound(): return new Sound(_rl.loadSoundFromWave(self._handle)) end
     unload(): _rl.unloadWave(self._handle) end
 end
 
 class Sound:
     init(pathOrHandle):
-        if isString(pathOrHandle):
-            self._handle = _rl.loadSound(nat.resolveAssetPath(pathOrHandle))
-        else:
+        if isHandle(pathOrHandle):
             self._handle = pathOrHandle
+        else:
+            self._handle = _rl.loadSound(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
+    valid(): return _rl.isSoundValid(self._handle) end
     alias(): return new Sound(_rl.loadSoundAlias(self._handle)) end
-    isValid(): return _rl.isSoundValid(self._handle) end
     play(): _rl.playSound(self._handle) end
     stop(): _rl.stopSound(self._handle) end
     pause(): _rl.pauseSound(self._handle) end
     resume(): _rl.resumeSound(self._handle) end
-    isPlaying(): return _rl.isSoundPlaying(self._handle) end
-    setVolume(vol): _rl.setSoundVolume(self._handle, vol) end
-    setPitch(pitch): _rl.setSoundPitch(self._handle, pitch) end
+    playing(): return _rl.isSoundPlaying(self._handle) end
+    setVolume(v): _rl.setSoundVolume(self._handle, v) end
+    setPitch(p): _rl.setSoundPitch(self._handle, p) end
     setPan(pan): _rl.setSoundPan(self._handle, pan) end
     unload(): _rl.unloadSound(self._handle) end
 end
@@ -66,20 +57,20 @@ class Music:
         self._handle = _rl.loadMusicStream(nat.resolveAssetPath(path))
     end
 
-    isValid(): return _rl.isMusicValid(self._handle) end
+    valid(): return _rl.isMusicValid(self._handle) end
     play(): _rl.playMusicStream(self._handle) end
     update(): _rl.updateMusicStream(self._handle) end
     stop(): _rl.stopMusicStream(self._handle) end
     pause(): _rl.pauseMusicStream(self._handle) end
     resume(): _rl.resumeMusicStream(self._handle) end
-    seek(posSeconds): _rl.seekMusicStream(self._handle, posSeconds) end
-    isPlaying(): return _rl.isMusicStreamPlaying(self._handle) end
-    setVolume(vol): _rl.setMusicVolume(self._handle, vol) end
-    setPitch(pitch): _rl.setMusicPitch(self._handle, pitch) end
+    seek(pos): _rl.seekMusicStream(self._handle, pos) end
+    playing(): return _rl.isMusicStreamPlaying(self._handle) end
+    setVolume(v): _rl.setMusicVolume(self._handle, v) end
+    setPitch(p): _rl.setMusicPitch(self._handle, p) end
     setPan(pan): _rl.setMusicPan(self._handle, pan) end
-    setLooping(loop = True): _rl.setMusicLooping(self._handle, loop) end
-    timeLength(): return _rl.getMusicTimeLength(self._handle) end
-    timePlayed(): return _rl.getMusicTimePlayed(self._handle) end
+    length(): return _rl.getMusicTimeLength(self._handle) end
+    played(): return _rl.getMusicTimePlayed(self._handle) end
+    setLoop(looping): _rl.setMusicLooping(self._handle, looping) end
     unload(): _rl.unloadMusicStream(self._handle) end
 end
 
@@ -88,16 +79,16 @@ class AudioStream:
         self._handle = _rl.loadAudioStream(sampleRate, sampleSize, channels)
     end
 
-    isValid(): return _rl.isAudioStreamValid(self._handle) end
+    valid(): return _rl.isAudioStreamValid(self._handle) end
+    update(samples): _rl.updateAudioStream(self._handle, samples) end
     play(): _rl.playAudioStream(self._handle) end
     pause(): _rl.pauseAudioStream(self._handle) end
     resume(): _rl.resumeAudioStream(self._handle) end
     stop(): _rl.stopAudioStream(self._handle) end
-    isProcessed(): return _rl.isAudioStreamProcessed(self._handle) end
-    isPlaying(): return _rl.isAudioStreamPlaying(self._handle) end
-    update(samples): _rl.updateAudioStream(self._handle, samples) end
-    setVolume(vol): _rl.setAudioStreamVolume(self._handle, vol) end
-    setPitch(pitch): _rl.setAudioStreamPitch(self._handle, pitch) end
+    processed(): return _rl.isAudioStreamProcessed(self._handle) end
+    playing(): return _rl.isAudioStreamPlaying(self._handle) end
+    setVolume(v): _rl.setAudioStreamVolume(self._handle, v) end
+    setPitch(p): _rl.setAudioStreamPitch(self._handle, p) end
     setPan(pan): _rl.setAudioStreamPan(self._handle, pan) end
     unload(): _rl.unloadAudioStream(self._handle) end
 end
@@ -108,7 +99,7 @@ fn loadSoundFromWave(wave):
     let h = isInstance(wave) ? wave._handle else wave
     return new Sound(_rl.loadSoundFromWave(h))
 end
-fn loadMusicStream(path): return new Music(path) end
+fn loadMusic(path): return new Music(path) end
 fn loadAudioStream(sampleRate = 44100, sampleSize = 16, channels = 1):
     return new AudioStream(sampleRate, sampleSize, channels)
 end

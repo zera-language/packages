@@ -74,24 +74,36 @@ static bool rl_exportFontAsCode(zeraVM* vm, int argc, zeraValue* args, zeraValue
 /* ---- Text Drawing & Measuring ---- */
 
 static bool rl_drawFPS(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    int x = 0, y = 0;
-    if (!rl_expectInt(vm, args[0], "drawFPS", &x) ||
-        !rl_expectInt(vm, args[1], "drawFPS", &y)) return false;
+    if (!rl_checkArity(vm, argc, 0, 2, "drawFPS")) return false;
+    int x = 10, y = 10;
+    if (argc >= 1 && !rl_expectInt(vm, args[0], "drawFPS", &x)) return false;
+    if (argc >= 2 && !rl_expectInt(vm, args[1], "drawFPS", &y)) return false;
     DrawFPS(x, y);
     *out = zera_valNull();
     return true;
 }
 
 static bool rl_drawText(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    const char* text = NULL; int x = 0, y = 0, size = 20; Color c;
-    if (!rl_expectStr(vm, args[0], "drawText", &text) ||
-        !rl_expectInt(vm, args[1], "drawText", &x) ||
-        !rl_expectInt(vm, args[2], "drawText", &y) ||
-        !rl_expectInt(vm, args[3], "drawText", &size) ||
-        !rl_expectColor(vm, args[4], "drawText", &c)) return false;
-    DrawText(text, x, y, size, c);
+    if (!rl_checkArity(vm, argc, 2, 5, "text")) return false;
+    const char* msg = NULL;
+    if (!rl_expectStr(vm, args[0], "text", &msg)) return false;
+    int x = 0, y = 0, size = 20;
+    Color c = RAYWHITE;
+    if (zera_isNumber(args[1])) {
+        if (!rl_checkArity(vm, argc, 3, 5, "text")) return false;
+        if (!rl_expectInt(vm, args[1], "text", &x) ||
+            !rl_expectInt(vm, args[2], "text", &y)) return false;
+        if (argc >= 4 && !zera_isNull(args[3]) && !rl_expectInt(vm, args[3], "text", &size)) return false;
+        if (argc >= 5 && !zera_isNull(args[4]) && !rl_expectColor(vm, args[4], "text", &c)) return false;
+    } else {
+        Vector2 pos;
+        if (!rl_expectVec2(vm, args[1], "text", &pos)) return false;
+        x = (int)pos.x;
+        y = (int)pos.y;
+        if (argc >= 3 && !zera_isNull(args[2]) && !rl_expectInt(vm, args[2], "text", &size)) return false;
+        if (argc >= 4 && !zera_isNull(args[3]) && !rl_expectColor(vm, args[3], "text", &c)) return false;
+    }
+    DrawText(msg, x, y, size, c);
     *out = zera_valNull();
     return true;
 }
@@ -145,11 +157,11 @@ static bool rl_drawTextCodepoint(zeraVM* vm, int argc, zeraValue* args, zeraValu
 RL_DEFINE_INT1_VOID(rl_setTextLineSpacing, "setTextLineSpacing", SetTextLineSpacing)
 
 static bool rl_measureText(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    const char* text = NULL; int size = 20;
-    if (!rl_expectStr(vm, args[0], "measureText", &text) ||
-        !rl_expectInt(vm, args[1], "measureText", &size)) return false;
-    *out = zera_valInt(vm, MeasureText(text, size));
+    if (!rl_checkArity(vm, argc, 1, 2, "measureText")) return false;
+    const char* msg = NULL; int size = 20;
+    if (!rl_expectStr(vm, args[0], "measureText", &msg)) return false;
+    if (argc >= 2 && !zera_isNull(args[1]) && !rl_expectInt(vm, args[1], "measureText", &size)) return false;
+    *out = zera_valInt(vm, MeasureText(msg, size));
     return true;
 }
 
@@ -235,7 +247,7 @@ static bool rl_textToCamel(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
 }
 
 static const zeraModuleEntry rl_textEntries[] = {
-    ZERA_MODULE_FN("getFontDefault",     rl_getFontDefault,     0),
+    ZERA_MODULE_FN("defaultFont",        rl_getFontDefault,     0),
     ZERA_MODULE_FN("loadFont",           rl_loadFont,           1),
     ZERA_MODULE_FN("loadFontEx",         rl_loadFontEx,         2),
     ZERA_MODULE_FN("loadFontFromImage",  rl_loadFontFromImage,  3),
@@ -244,23 +256,23 @@ static const zeraModuleEntry rl_textEntries[] = {
     ZERA_MODULE_FN("fontBaseSize",       rl_fontBaseSize,       1),
     ZERA_MODULE_FN("fontGlyphCount",     rl_fontGlyphCount,     1),
     ZERA_MODULE_FN("exportFontAsCode",   rl_exportFontAsCode,   2),
-    ZERA_MODULE_FN("drawFPS",            rl_drawFPS,            2),
-    ZERA_MODULE_FN("drawText",           rl_drawText,           5),
+    ZERA_MODULE_FN("drawFPS",            rl_drawFPS,           -1),
+    ZERA_MODULE_FN("text",               rl_drawText,          -1),
     ZERA_MODULE_FN("drawTextEx",         rl_drawTextEx,         6),
     ZERA_MODULE_FN("drawTextPro",        rl_drawTextPro,        8),
     ZERA_MODULE_FN("drawTextCodepoint",  rl_drawTextCodepoint,  5),
-    ZERA_MODULE_FN("setTextLineSpacing", rl_setTextLineSpacing, 1),
-    ZERA_MODULE_FN("measureText",        rl_measureText,        2),
+    ZERA_MODULE_FN("setLineSpacing",     rl_setTextLineSpacing, 1),
+    ZERA_MODULE_FN("measureText",        rl_measureText,       -1),
     ZERA_MODULE_FN("measureTextEx",      rl_measureTextEx,      4),
-    ZERA_MODULE_FN("getGlyphIndex",      rl_getGlyphIndex,      2),
-    ZERA_MODULE_FN("getGlyphAtlasRec",   rl_getGlyphAtlasRec,   2),
-    ZERA_MODULE_FN("getCodepointCount",  rl_getCodepointCount,  1),
-    ZERA_MODULE_FN("loadCodepoints",     rl_loadCodepoints,     1),
-    ZERA_MODULE_FN("textToUpper",        rl_textToUpper,        1),
-    ZERA_MODULE_FN("textToLower",        rl_textToLower,        1),
-    ZERA_MODULE_FN("textToPascal",       rl_textToPascal,       1),
-    ZERA_MODULE_FN("textToSnake",        rl_textToSnake,        1),
-    ZERA_MODULE_FN("textToCamel",        rl_textToCamel,        1),
+    ZERA_MODULE_FN("glyphIndex",         rl_getGlyphIndex,      2),
+    ZERA_MODULE_FN("glyphAtlasRec",      rl_getGlyphAtlasRec,   2),
+    ZERA_MODULE_FN("codepointCount",     rl_getCodepointCount,  1),
+    ZERA_MODULE_FN("codepoints",         rl_loadCodepoints,     1),
+    ZERA_MODULE_FN("toUpper",            rl_textToUpper,        1),
+    ZERA_MODULE_FN("toLower",            rl_textToLower,        1),
+    ZERA_MODULE_FN("toPascal",           rl_textToPascal,       1),
+    ZERA_MODULE_FN("toSnake",            rl_textToSnake,        1),
+    ZERA_MODULE_FN("toCamel",            rl_textToCamel,        1),
 };
 
 bool rl_registerText(zeraVM* vm, zeraObjModule* mod) {

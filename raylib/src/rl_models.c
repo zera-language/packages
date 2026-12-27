@@ -63,56 +63,51 @@ static bool rl_drawTriangleStrip3D(zeraVM* vm, int argc, zeraValue* args, zeraVa
     return true;
 }
 
-typedef void (*rlCubeFn)(Vector3, float, float, float, Color);
-static bool rl_cubeHelper(zeraVM* vm, zeraValue* args, zeraValue* out,
-                          const char* fn, rlCubeFn drawFn) {
-    Vector3 pos; float w = 1, h = 1, l = 1; Color c;
-    if (!rl_expectVec3(vm, args[0], fn, &pos) ||
-        !rl_expectFloat(vm, args[1], fn, &w) ||
-        !rl_expectFloat(vm, args[2], fn, &h) ||
-        !rl_expectFloat(vm, args[3], fn, &l) ||
-        !rl_expectColor(vm, args[4], fn, &c)) return false;
-    drawFn(pos, w, h, l, c);
+static bool rl_cubeHelper(zeraVM* vm, int argc, zeraValue* args, zeraValue* out,
+                          const char* fn, void (*whlFn)(Vector3, float, float, float, Color),
+                          void (*vFn)(Vector3, Vector3, Color)) {
+    if (!rl_checkArity(vm, argc, 2, 5, fn)) return false;
+    Vector3 pos; Color c = WHITE;
+    if (!rl_expectVec3(vm, args[0], fn, &pos)) return false;
+    if (zera_isNumber(args[1])) {
+        if (!rl_checkArity(vm, argc, 4, 5, fn)) return false;
+        float w = 1, h = 1, l = 1;
+        if (!rl_expectFloat(vm, args[1], fn, &w) ||
+            !rl_expectFloat(vm, args[2], fn, &h) ||
+            !rl_expectFloat(vm, args[3], fn, &l)) return false;
+        if (argc >= 5 && !zera_isNull(args[4]) && !rl_expectColor(vm, args[4], fn, &c)) return false;
+        whlFn(pos, w, h, l, c);
+    } else {
+        if (!rl_checkArity(vm, argc, 2, 3, fn)) return false;
+        Vector3 sz;
+        if (!rl_expectVec3(vm, args[1], fn, &sz)) return false;
+        if (argc >= 3 && !zera_isNull(args[2]) && !rl_expectColor(vm, args[2], fn, &c)) return false;
+        vFn(pos, sz, c);
+    }
     *out = zera_valNull();
     return true;
 }
 
-static bool rl_drawCube(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; return rl_cubeHelper(vm, args, out, "drawCube", DrawCube);
+static bool rl_cube(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    return rl_cubeHelper(vm, argc, args, out, "cube", DrawCube, DrawCubeV);
 }
-static bool rl_drawCubeWires(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; return rl_cubeHelper(vm, args, out, "drawCubeWires", DrawCubeWires);
-}
-
-static bool rl_drawCubeV(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    Vector3 pos, sz; Color c;
-    if (!rl_expectVec3(vm, args[0], "drawCubeV", &pos) ||
-        !rl_expectVec3(vm, args[1], "drawCubeV", &sz) ||
-        !rl_expectColor(vm, args[2], "drawCubeV", &c)) return false;
-    DrawCubeV(pos, sz, c);
-    *out = zera_valNull();
-    return true;
+static bool rl_cubeWires(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    return rl_cubeHelper(vm, argc, args, out, "cubeWires", DrawCubeWires, DrawCubeWiresV);
 }
 
-static bool rl_drawCubeWiresV(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    Vector3 pos, sz; Color c;
-    if (!rl_expectVec3(vm, args[0], "drawCubeWiresV", &pos) ||
-        !rl_expectVec3(vm, args[1], "drawCubeWiresV", &sz) ||
-        !rl_expectColor(vm, args[2], "drawCubeWiresV", &c)) return false;
-    DrawCubeWiresV(pos, sz, c);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool rl_drawSphere(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    Vector3 pos; float r = 1.0f; Color c;
-    if (!rl_expectVec3(vm, args[0], "drawSphere", &pos) ||
-        !rl_expectFloat(vm, args[1], "drawSphere", &r) ||
-        !rl_expectColor(vm, args[2], "drawSphere", &c)) return false;
-    DrawSphere(pos, r, c);
+static bool rl_sphere(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (!rl_checkArity(vm, argc, 1, 5, "sphere")) return false;
+    Vector3 pos; float r = 1.0f; Color c = WHITE; int rings = 0, slices = 0;
+    if (!rl_expectVec3(vm, args[0], "sphere", &pos)) return false;
+    if (argc >= 2 && !zera_isNull(args[1]) && !rl_expectFloat(vm, args[1], "sphere", &r)) return false;
+    if (argc >= 3 && !zera_isNull(args[2]) && !rl_expectColor(vm, args[2], "sphere", &c)) return false;
+    if (argc >= 4 && !zera_isNull(args[3]) && !rl_expectInt(vm, args[3], "sphere", &rings)) return false;
+    if (argc >= 5 && !zera_isNull(args[4]) && !rl_expectInt(vm, args[4], "sphere", &slices)) return false;
+    if (rings > 0 || slices > 0) {
+        DrawSphereEx(pos, r, rings > 0 ? rings : 16, slices > 0 ? slices : 16, c);
+    } else {
+        DrawSphere(pos, r, c);
+    }
     *out = zera_valNull();
     return true;
 }
@@ -131,11 +126,8 @@ static bool rl_sphereExHelper(zeraVM* vm, zeraValue* args, zeraValue* out,
     return true;
 }
 
-static bool rl_drawSphereEx(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; return rl_sphereExHelper(vm, args, out, "drawSphereEx", DrawSphereEx);
-}
 static bool rl_drawSphereWires(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; return rl_sphereExHelper(vm, args, out, "drawSphereWires", DrawSphereWires);
+    (void)argc; return rl_sphereExHelper(vm, args, out, "sphereWires", DrawSphereWires);
 }
 
 typedef void (*rlCylFn)(Vector3, float, float, float, int, Color);
@@ -210,10 +202,10 @@ static bool rl_drawRay(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
 }
 
 static bool rl_drawGrid(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
+    if (!rl_checkArity(vm, argc, 0, 2, "grid")) return false;
     int slices = 10; float spacing = 1.0f;
-    if (!rl_expectInt(vm, args[0], "drawGrid", &slices) ||
-        !rl_expectFloat(vm, args[1], "drawGrid", &spacing)) return false;
+    if (argc >= 1 && !zera_isNull(args[0]) && !rl_expectInt(vm, args[0], "grid", &slices)) return false;
+    if (argc >= 2 && !zera_isNull(args[1]) && !rl_expectFloat(vm, args[1], "grid", &spacing)) return false;
     DrawGrid(slices, spacing);
     *out = zera_valNull();
     return true;
@@ -671,25 +663,22 @@ static bool rl_getRayCollisionQuad(zeraVM* vm, int argc, zeraValue* args, zeraVa
 }
 
 static const zeraModuleEntry rl_modelsEntries[] = {
-    ZERA_MODULE_FN("drawLine3D",             rl_drawLine3D,             3),
-    ZERA_MODULE_FN("drawPoint3D",            rl_drawPoint3D,            2),
-    ZERA_MODULE_FN("drawCircle3D",           rl_drawCircle3D,           5),
-    ZERA_MODULE_FN("drawTriangle3D",         rl_drawTriangle3D,         4),
-    ZERA_MODULE_FN("drawTriangleStrip3D",    rl_drawTriangleStrip3D,    2),
-    ZERA_MODULE_FN("drawCube",               rl_drawCube,               5),
-    ZERA_MODULE_FN("drawCubeV",              rl_drawCubeV,              3),
-    ZERA_MODULE_FN("drawCubeWires",          rl_drawCubeWires,          5),
-    ZERA_MODULE_FN("drawCubeWiresV",         rl_drawCubeWiresV,         3),
-    ZERA_MODULE_FN("drawSphere",             rl_drawSphere,             3),
-    ZERA_MODULE_FN("drawSphereEx",           rl_drawSphereEx,           5),
-    ZERA_MODULE_FN("drawSphereWires",        rl_drawSphereWires,        5),
-    ZERA_MODULE_FN("drawCylinder",           rl_drawCylinder,           6),
-    ZERA_MODULE_FN("drawCylinderWires",      rl_drawCylinderWires,      6),
-    ZERA_MODULE_FN("drawCapsule",            rl_drawCapsule,            6),
-    ZERA_MODULE_FN("drawCapsuleWires",       rl_drawCapsuleWires,       6),
-    ZERA_MODULE_FN("drawPlane",              rl_drawPlane,              3),
-    ZERA_MODULE_FN("drawRay",                rl_drawRay,                2),
-    ZERA_MODULE_FN("drawGrid",               rl_drawGrid,               2),
+    ZERA_MODULE_FN("line3D",                 rl_drawLine3D,             3),
+    ZERA_MODULE_FN("point3D",                rl_drawPoint3D,            2),
+    ZERA_MODULE_FN("circle3D",               rl_drawCircle3D,           5),
+    ZERA_MODULE_FN("triangle3D",             rl_drawTriangle3D,         4),
+    ZERA_MODULE_FN("triangleStrip3D",        rl_drawTriangleStrip3D,    2),
+    ZERA_MODULE_FN("cube",                   rl_cube,                  -1),
+    ZERA_MODULE_FN("cubeWires",              rl_cubeWires,             -1),
+    ZERA_MODULE_FN("sphere",                 rl_sphere,                -1),
+    ZERA_MODULE_FN("sphereWires",            rl_drawSphereWires,        5),
+    ZERA_MODULE_FN("cylinder",               rl_drawCylinder,           6),
+    ZERA_MODULE_FN("cylinderWires",          rl_drawCylinderWires,      6),
+    ZERA_MODULE_FN("capsule",                rl_drawCapsule,            6),
+    ZERA_MODULE_FN("capsuleWires",           rl_drawCapsuleWires,       6),
+    ZERA_MODULE_FN("plane",                  rl_drawPlane,              3),
+    ZERA_MODULE_FN("ray3D",                  rl_drawRay,                2),
+    ZERA_MODULE_FN("grid",                   rl_drawGrid,              -1),
     ZERA_MODULE_FN("genMeshPoly",            rl_genMeshPoly,            2),
     ZERA_MODULE_FN("genMeshPlane",           rl_genMeshPlane,           4),
     ZERA_MODULE_FN("genMeshCube",            rl_genMeshCube,            3),
@@ -730,14 +719,14 @@ static const zeraModuleEntry rl_modelsEntries[] = {
     ZERA_MODULE_FN("animListCount",          rl_animListCount,          1),
     ZERA_MODULE_FN("updateModelAnimation",   rl_updateModelAnimation,   4),
     ZERA_MODULE_FN("unloadModelAnimations",  rl_unloadModelAnimations,  1),
-    ZERA_MODULE_FN("checkCollisionSpheres",  rl_checkCollisionSpheres,  4),
-    ZERA_MODULE_FN("checkCollisionBoxes",    rl_checkCollisionBoxes,    2),
-    ZERA_MODULE_FN("checkCollisionBoxSphere",rl_checkCollisionBoxSphere,3),
-    ZERA_MODULE_FN("getRayCollisionSphere",  rl_getRayCollisionSphere,  3),
-    ZERA_MODULE_FN("getRayCollisionBox",     rl_getRayCollisionBox,     2),
-    ZERA_MODULE_FN("getRayCollisionMesh",    rl_getRayCollisionMesh,    3),
-    ZERA_MODULE_FN("getRayCollisionTriangle",rl_getRayCollisionTriangle,4),
-    ZERA_MODULE_FN("getRayCollisionQuad",    rl_getRayCollisionQuad,    5),
+    ZERA_MODULE_FN("hitSpheres",             rl_checkCollisionSpheres,  4),
+    ZERA_MODULE_FN("hitBoxes",               rl_checkCollisionBoxes,    2),
+    ZERA_MODULE_FN("hitBoxSphere",           rl_checkCollisionBoxSphere,3),
+    ZERA_MODULE_FN("raySphere",              rl_getRayCollisionSphere,  3),
+    ZERA_MODULE_FN("rayBox",                 rl_getRayCollisionBox,     2),
+    ZERA_MODULE_FN("rayMesh",                rl_getRayCollisionMesh,    3),
+    ZERA_MODULE_FN("rayTriangle",            rl_getRayCollisionTriangle,4),
+    ZERA_MODULE_FN("rayQuad",                rl_getRayCollisionQuad,    5),
 };
 
 bool rl_registerModels(zeraVM* vm, zeraObjModule* mod) {

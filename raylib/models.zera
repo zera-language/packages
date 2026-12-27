@@ -1,4 +1,4 @@
-# packages/raylib/models.zera - 3D Shapes, Meshes, Models, Materials, Animations & 3D Collisions.
+# raylib 3D Shapes, Meshes, Models & 3D Collisions Module (models.zera)
 
 import "./native.zera" as nat
 import "./colors.zera" as col
@@ -7,7 +7,8 @@ import "./math.zera" as rmath
 let _rl = nat._rl
 
 fn _h(v):
-    return isInstance(v) ? v._handle else v
+    if isInstance(v): return v._handle end
+    return v
 end
 
 class Material:
@@ -19,7 +20,7 @@ class Material:
         end
     end
 
-    isValid(): return _rl.isMaterialValid(self._handle) end
+    valid(): return _rl.isMaterialValid(self._handle) end
     setTexture(mapType, tex): _rl.setMaterialTexture(self._handle, mapType, _h(tex)) end
     unload(): _rl.unloadMaterial(self._handle) end
 end
@@ -29,59 +30,51 @@ class Mesh:
         self._handle = handle
     end
 
+    upload(dynamic = false): _rl.uploadMesh(self._handle, dynamic) end
+    bbox(): return rmath.wrapBBox(_rl.getMeshBoundingBox(self._handle)) end
+    tangents(): _rl.genMeshTangents(self._handle) end
+    export(path): return _rl.exportMesh(self._handle, path) end
     vertexCount(): return _rl.meshVertexCount(self._handle) end
     triangleCount(): return _rl.meshTriangleCount(self._handle) end
-    upload(dynamic = False): _rl.uploadMesh(self._handle, dynamic) end
-    boundingBox(): return rmath.wrapBBox(_rl.getMeshBoundingBox(self._handle)) end
-    genTangents(): _rl.genMeshTangents(self._handle) end
-    exportObj(path): return _rl.exportMesh(self._handle, path) end
-
-    draw(material, transform = Null):
+    draw(mat, transform = Null):
         let xf = isNull(transform) ? rmath.mat4Identity() else transform
-        _rl.drawMesh(self._handle, _h(material), xf)
+        _rl.drawMesh(self._handle, _h(mat), xf)
     end
-
     toModel(): return new Model(_rl.loadModelFromMesh(self._handle)) end
     unload(): _rl.unloadMesh(self._handle) end
 end
 
 class Model:
     init(pathOrHandle):
-        if isString(pathOrHandle):
-            self._handle = _rl.loadModel(nat.resolveAssetPath(pathOrHandle))
-        else:
+        if isHandle(pathOrHandle):
             self._handle = pathOrHandle
+        else:
+            self._handle = _rl.loadModel(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
-    isValid(): return _rl.isModelValid(self._handle) end
-    boundingBox(): return rmath.wrapBBox(_rl.getModelBoundingBox(self._handle)) end
+    valid(): return _rl.isModelValid(self._handle) end
+    bbox(): return rmath.wrapBBox(_rl.getModelBoundingBox(self._handle)) end
 
     draw(pos, scale = 1.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawModel(self._handle, rmath.rawArg(pos), scale, t)
+        _rl.drawModel(self._handle, rmath.rawArg(pos), scale, col.rawColor(tint))
     end
-
-    drawEx(pos, rotAxis, rotAngle, scale, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawModelEx(self._handle, rmath.rawArg(pos), rmath.rawArg(rotAxis), rotAngle, rmath.rawArg(scale), t)
+    drawEx(pos, axis, angle, scale, tint = Null):
+        _rl.drawModelEx(self._handle, rmath.rawArg(pos), rmath.rawArg(axis), angle, rmath.rawArg(scale), col.rawColor(tint))
     end
-
     drawWires(pos, scale = 1.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawModelWires(self._handle, rmath.rawArg(pos), scale, t)
+        _rl.drawModelWires(self._handle, rmath.rawArg(pos), scale, col.rawColor(tint))
     end
-
-    drawWiresEx(pos, rotAxis, rotAngle, scale, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawModelWiresEx(self._handle, rmath.rawArg(pos), rmath.rawArg(rotAxis), rotAngle, rmath.rawArg(scale), t)
+    drawWiresEx(pos, axis, angle, scale, tint = Null):
+        _rl.drawModelWiresEx(self._handle, rmath.rawArg(pos), rmath.rawArg(axis), angle, rmath.rawArg(scale), col.rawColor(tint))
     end
-
     drawPoints(pos, scale = 1.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawModelPoints(self._handle, rmath.rawArg(pos), scale, t)
+        _rl.drawModelPoints(self._handle, rmath.rawArg(pos), scale, col.rawColor(tint))
     end
 
+    updateAnimation(animList, animIdx, frame):
+        _rl.updateModelAnimation(self._handle, _h(animList), animIdx, frame)
+    end
     unload(): _rl.unloadModel(self._handle) end
 end
 
@@ -91,31 +84,60 @@ class ModelAnimations:
     end
 
     count(): return _rl.animListCount(self._handle) end
-    update(model, animIndex, frame): _rl.updateModelAnimation(_h(model), self._handle, animIndex, frame) end
     unload(): _rl.unloadModelAnimations(self._handle) end
 end
 
-# ---- 3D Primitive Drawing ----
+# ---- 3D Primitives ----
 
-fn drawLine3D(startPos, endPos, c): _rl.drawLine3D(rmath.rawArg(startPos), rmath.rawArg(endPos), col.rawColor(c)) end
-fn drawPoint3D(pos, c): _rl.drawPoint3D(rmath.rawArg(pos), col.rawColor(c)) end
-fn drawCircle3D(center, radius, rotAxis, rotAngle, c): _rl.drawCircle3D(rmath.rawArg(center), radius, rmath.rawArg(rotAxis), rotAngle, col.rawColor(c)) end
-fn drawTriangle3D(v1, v2, v3, c): _rl.drawTriangle3D(rmath.rawArg(v1), rmath.rawArg(v2), rmath.rawArg(v3), col.rawColor(c)) end
-fn drawTriangleStrip3D(points, c): _rl.drawTriangleStrip3D(rmath.rawVec3List(points), col.rawColor(c)) end
-fn drawCube(pos, w, h, l, c): _rl.drawCube(rmath.rawArg(pos), w, h, l, col.rawColor(c)) end
-fn drawCubeV(pos, size, c): _rl.drawCubeV(rmath.rawArg(pos), rmath.rawArg(size), col.rawColor(c)) end
-fn drawCubeWires(pos, w, h, l, c): _rl.drawCubeWires(rmath.rawArg(pos), w, h, l, col.rawColor(c)) end
-fn drawCubeWiresV(pos, size, c): _rl.drawCubeWiresV(rmath.rawArg(pos), rmath.rawArg(size), col.rawColor(c)) end
-fn drawSphere(pos, radius, c): _rl.drawSphere(rmath.rawArg(pos), radius, col.rawColor(c)) end
-fn drawSphereEx(pos, radius, rings, slices, c): _rl.drawSphereEx(rmath.rawArg(pos), radius, rings, slices, col.rawColor(c)) end
-fn drawSphereWires(pos, radius, rings, slices, c): _rl.drawSphereWires(rmath.rawArg(pos), radius, rings, slices, col.rawColor(c)) end
-fn drawCylinder(pos, rTop, rBottom, height, slices, c): _rl.drawCylinder(rmath.rawArg(pos), rTop, rBottom, height, slices, col.rawColor(c)) end
-fn drawCylinderWires(pos, rTop, rBottom, height, slices, c): _rl.drawCylinderWires(rmath.rawArg(pos), rTop, rBottom, height, slices, col.rawColor(c)) end
-fn drawCapsule(startPos, endPos, radius, slices, rings, c): _rl.drawCapsule(rmath.rawArg(startPos), rmath.rawArg(endPos), radius, slices, rings, col.rawColor(c)) end
-fn drawCapsuleWires(startPos, endPos, radius, slices, rings, c): _rl.drawCapsuleWires(rmath.rawArg(startPos), rmath.rawArg(endPos), radius, slices, rings, col.rawColor(c)) end
-fn drawPlane(center, size, c): _rl.drawPlane(rmath.rawArg(center), rmath.rawArg(size), col.rawColor(c)) end
-fn drawRay(rayVal, c): _rl.drawRay(rmath.rawArg(rayVal), col.rawColor(c)) end
-let drawGrid = _rl.drawGrid
+fn line3D(a, b, c = Null): _rl.line3D(rmath.rawArg(a), rmath.rawArg(b), col.rawColor(c)) end
+fn point3D(pos, c = Null): _rl.point3D(rmath.rawArg(pos), col.rawColor(c)) end
+fn circle3D(center, radius, rotAxis, rotAngle, c = Null): _rl.circle3D(rmath.rawArg(center), radius, rmath.rawArg(rotAxis), rotAngle, col.rawColor(c)) end
+fn triangle3D(v1, v2, v3, c = Null): _rl.triangle3D(rmath.rawArg(v1), rmath.rawArg(v2), rmath.rawArg(v3), col.rawColor(c)) end
+fn triangleStrip3D(points, c = Null): _rl.triangleStrip3D(rmath.rawVec3List(points), col.rawColor(c)) end
+
+fn cube(pos, wOrSize, h = Null, l = Null, c = Null):
+    if isNumber(wOrSize):
+        _rl.cube(rmath.rawArg(pos), wOrSize, h, l, isInstance(c) ? c.raw() else c)
+    else:
+        _rl.cube(rmath.rawArg(pos), rmath.rawArg(wOrSize), isInstance(h) ? h.raw() else h)
+    end
+end
+
+fn cubeWires(pos, wOrSize, h = Null, l = Null, c = Null):
+    if isNumber(wOrSize):
+        _rl.cubeWires(rmath.rawArg(pos), wOrSize, h, l, isInstance(c) ? c.raw() else c)
+    else:
+        _rl.cubeWires(rmath.rawArg(pos), rmath.rawArg(wOrSize), isInstance(h) ? h.raw() else h)
+    end
+end
+
+fn sphere(pos, radius = 1.0, c = Null, rings = 0, slices = 0):
+    _rl.sphere(rmath.rawArg(pos), radius, isInstance(c) ? c.raw() else c, rings, slices)
+end
+
+fn sphereWires(pos, radius = 1.0, rings = 16, slices = 16, c = Null):
+    _rl.sphereWires(rmath.rawArg(pos), radius, rings, slices, col.rawColor(c))
+end
+
+fn cylinder(pos, rTop, rBottom, height, slices = 16, c = Null):
+    _rl.cylinder(rmath.rawArg(pos), rTop, rBottom, height, slices, col.rawColor(c))
+end
+
+fn cylinderWires(pos, rTop, rBottom, height, slices = 16, c = Null):
+    _rl.cylinderWires(rmath.rawArg(pos), rTop, rBottom, height, slices, col.rawColor(c))
+end
+
+fn capsule(startPos, endPos, radius, slices = 8, rings = 8, c = Null):
+    _rl.capsule(rmath.rawArg(startPos), rmath.rawArg(endPos), radius, slices, rings, col.rawColor(c))
+end
+
+fn capsuleWires(startPos, endPos, radius, slices = 8, rings = 8, c = Null):
+    _rl.capsuleWires(rmath.rawArg(startPos), rmath.rawArg(endPos), radius, slices, rings, col.rawColor(c))
+end
+
+fn plane(center, size, c = Null): _rl.plane(rmath.rawArg(center), rmath.rawArg(size), col.rawColor(c)) end
+fn ray3D(rayVal, c = Null): _rl.ray3D(rmath.rawArg(rayVal), col.rawColor(c)) end
+let grid = _rl.grid
 
 # ---- Mesh Generators ----
 
@@ -131,49 +153,29 @@ fn genMeshKnot(r = 1.0, size = 0.25, radSeg = 16, sides = 16): return new Mesh(_
 fn genMeshHeightmap(img, size): return new Mesh(_rl.genMeshHeightmap(_h(img), rmath.rawArg(size))) end
 fn genMeshCubicmap(img, cubeSize): return new Mesh(_rl.genMeshCubicmap(_h(img), rmath.rawArg(cubeSize))) end
 
-# ---- Model & Material Functions ----
+# ---- Model & Material Constructors ----
 
 fn loadMaterialDefault(): return new Material(_rl.loadMaterialDefault()) end
-fn loadModel(path): return new Model(_rl.loadModel(path)) end
+fn loadModel(path): return new Model(path) end
 fn loadModelFromMesh(mesh): return new Model(_rl.loadModelFromMesh(_h(mesh))) end
-fn drawBoundingBox(bb, c): _rl.drawBoundingBox(rmath.rawArg(bb), col.rawColor(c)) end
+fn loadAnimations(path): return new ModelAnimations(path) end
+fn drawBoundingBox(bb, c = Null): _rl.drawBoundingBox(rmath.rawArg(bb), col.rawColor(c)) end
 
 fn drawBillboard(cam, tex, pos, scale = 1.0, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawBillboard(rmath.rawArg(cam), _h(tex), rmath.rawArg(pos), scale, t)
+    _rl.drawBillboard(rmath.rawArg(cam), _h(tex), rmath.rawArg(pos), scale, col.rawColor(tint))
 end
 
 # ---- 3D Collisions & Raycasts ----
 
-fn checkCollisionSpheres(c1, r1, c2, r2):
-    return _rl.checkCollisionSpheres(rmath.rawArg(c1), r1, rmath.rawArg(c2), r2)
-end
+fn hitSpheres(c1, r1, c2, r2): return _rl.hitSpheres(rmath.rawArg(c1), r1, rmath.rawArg(c2), r2) end
+fn hitBoxes(b1, b2): return _rl.hitBoxes(rmath.rawArg(b1), rmath.rawArg(b2)) end
+fn hitBoxSphere(bb, center, radius): return _rl.hitBoxSphere(rmath.rawArg(bb), rmath.rawArg(center), radius) end
 
-fn checkCollisionBoxes(b1, b2):
-    return _rl.checkCollisionBoxes(rmath.rawArg(b1), rmath.rawArg(b2))
-end
-
-fn checkCollisionBoxSphere(box, center, radius):
-    return _rl.checkCollisionBoxSphere(rmath.rawArg(box), rmath.rawArg(center), radius)
-end
-
-fn getRayCollisionSphere(rayVal, center, radius):
-    return rmath.wrapRayCollision(_rl.getRayCollisionSphere(rmath.rawArg(rayVal), rmath.rawArg(center), radius))
-end
-
-fn getRayCollisionBox(rayVal, box):
-    return rmath.wrapRayCollision(_rl.getRayCollisionBox(rmath.rawArg(rayVal), rmath.rawArg(box)))
-end
-
-fn getRayCollisionMesh(rayVal, mesh, transform = Null):
+fn raySphere(rayVal, center, radius): return rmath.wrapRayCollision(_rl.raySphere(rmath.rawArg(rayVal), rmath.rawArg(center), radius)) end
+fn rayBox(rayVal, bb): return rmath.wrapRayCollision(_rl.rayBox(rmath.rawArg(rayVal), rmath.rawArg(bb))) end
+fn rayMesh(rayVal, mesh, transform = Null):
     let xf = isNull(transform) ? rmath.mat4Identity() else transform
-    return rmath.wrapRayCollision(_rl.getRayCollisionMesh(rmath.rawArg(rayVal), _h(mesh), xf))
+    return rmath.wrapRayCollision(_rl.rayMesh(rmath.rawArg(rayVal), _h(mesh), xf))
 end
-
-fn getRayCollisionTriangle(rayVal, p1, p2, p3):
-    return rmath.wrapRayCollision(_rl.getRayCollisionTriangle(rmath.rawArg(rayVal), rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3)))
-end
-
-fn getRayCollisionQuad(rayVal, p1, p2, p3, p4):
-    return rmath.wrapRayCollision(_rl.getRayCollisionQuad(rmath.rawArg(rayVal), rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3), rmath.rawArg(p4)))
-end
+fn rayTriangle(rayVal, p1, p2, p3): return rmath.wrapRayCollision(_rl.rayTriangle(rmath.rawArg(rayVal), rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3))) end
+fn rayQuad(rayVal, p1, p2, p3, p4): return rmath.wrapRayCollision(_rl.rayQuad(rmath.rawArg(rayVal), rmath.rawArg(p1), rmath.rawArg(p2), rmath.rawArg(p3), rmath.rawArg(p4))) end

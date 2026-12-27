@@ -1,4 +1,4 @@
-# packages/raylib/text.zera - Fonts, UTF-8 Codepoints & Text Rendering.
+# raylib Text & Fonts Module (text.zera)
 
 import "./native.zera" as nat
 import "./colors.zera" as col
@@ -7,89 +7,86 @@ import "./math.zera" as rmath
 let _rl = nat._rl
 
 fn _h(v):
-    return isInstance(v) ? v._handle else v
+    if isInstance(v): return v._handle end
+    return v
 end
 
 class Font:
-    init(pathOrHandle = Null):
+    init(pathOrHandle = Null, size = 0):
         if isNull(pathOrHandle):
-            self._handle = _rl.getFontDefault()
-        elif isString(pathOrHandle):
-            self._handle = _rl.loadFont(nat.resolveAssetPath(pathOrHandle))
-        else:
+            self._handle = _rl.defaultFont()
+        elif isHandle(pathOrHandle):
             self._handle = pathOrHandle
+        elif size > 0:
+            self._handle = _rl.loadFontEx(nat.resolveAssetPath(pathOrHandle), size)
+        else:
+            self._handle = _rl.loadFont(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
-    isValid(): return _rl.isFontValid(self._handle) end
+    valid(): return _rl.isFontValid(self._handle) end
     baseSize(): return _rl.fontBaseSize(self._handle) end
     glyphCount(): return _rl.fontGlyphCount(self._handle) end
+    export(path): return _rl.exportFontAsCode(self._handle, path) end
 
-    draw(text, pos, fontSize = 20.0, spacing = 1.0, c = Null):
-        let tint = isNull(c) ? col.RAYWHITE else col.rawColor(c)
-        _rl.drawTextEx(self._handle, text, rmath.rawArg(pos), fontSize, spacing, tint)
+    draw(msg, pos, size = 20, spacing = 1, tint = Null):
+        _rl.drawTextEx(self._handle, msg, rmath.rawArg(pos), size, spacing, col.rawColor(tint))
     end
 
-    drawPro(text, pos, origin, rotation, fontSize, spacing, c):
-        _rl.drawTextPro(self._handle, text, rmath.rawArg(pos), rmath.rawArg(origin), rotation, fontSize, spacing, col.rawColor(c))
+    drawPro(msg, pos, origin, rotation, size = 20, spacing = 1, tint = Null):
+        _rl.drawTextPro(self._handle, msg, rmath.rawArg(pos), rmath.rawArg(origin), rotation, size, spacing, col.rawColor(tint))
     end
 
-    drawCodepoint(cp, pos, fontSize, c):
-        _rl.drawTextCodepoint(self._handle, cp, rmath.rawArg(pos), fontSize, col.rawColor(c))
+    codepoint(cp, pos, size = 20, tint = Null):
+        _rl.drawTextCodepoint(self._handle, cp, rmath.rawArg(pos), size, col.rawColor(tint))
     end
 
-    measure(text, fontSize = 20.0, spacing = 1.0):
-        return rmath.wrapVec2(_rl.measureTextEx(self._handle, text, fontSize, spacing))
+    measure(msg, size = 20, spacing = 1):
+        return rmath.wrapVec2(_rl.measureTextEx(self._handle, msg, size, spacing))
     end
 
-    glyphIndex(cp): return _rl.getGlyphIndex(self._handle, cp) end
-    glyphAtlasRec(cp): return rmath.wrapRect(_rl.getGlyphAtlasRec(self._handle, cp)) end
-    exportCode(path): return _rl.exportFontAsCode(self._handle, path) end
+    glyphIndex(cp): return _rl.glyphIndex(self._handle, cp) end
+    glyphRect(cp): return rmath.wrapRect(_rl.glyphAtlasRec(self._handle, cp)) end
     unload(): _rl.unloadFont(self._handle) end
 end
 
-fn getFontDefault(): return new Font(_rl.getFontDefault()) end
-fn loadFont(path): return new Font(path) end
-fn loadFontEx(path, fontSize = 32): return new Font(_rl.loadFontEx(nat.resolveAssetPath(path), fontSize)) end
-fn loadFontFromImage(img, keyColor, firstChar = 32): return new Font(_rl.loadFontFromImage(_h(img), col.rawColor(keyColor), firstChar)) end
+# ---- Functions ----
 
-let drawFPS            = _rl.drawFPS
-let setTextLineSpacing = _rl.setTextLineSpacing
-let measureText        = _rl.measureText
-let getCodepointCount  = _rl.getCodepointCount
-let loadCodepoints     = _rl.loadCodepoints
-let textToUpper        = _rl.textToUpper
-let textToLower        = _rl.textToLower
-let textToPascal       = _rl.textToPascal
-let textToSnake        = _rl.textToSnake
-let textToCamel        = _rl.textToCamel
-
-fn drawText(text, x, y, fontSize = 20, c = Null):
-    let colorVal = isNull(c) ? col.RAYWHITE else col.rawColor(c)
-    _rl.drawText(text, x, y, fontSize, colorVal)
+fn defaultFont(): return new Font(_rl.defaultFont()) end
+fn loadFont(path, size = 0): return new Font(path, size) end
+fn loadFontFromImage(img, key, firstChar = 32):
+    return new Font(_rl.loadFontFromImage(_h(img), col.rawColor(key), firstChar))
 end
 
-fn drawTextEx(font, text, pos, fontSize = 20.0, spacing = 1.0, c = Null):
-    let colorVal = isNull(c) ? col.RAYWHITE else col.rawColor(c)
-    _rl.drawTextEx(_h(font), text, rmath.rawArg(pos), fontSize, spacing, colorVal)
+let drawFPS        = _rl.drawFPS
+let measureText    = _rl.measureText
+let setLineSpacing = _rl.setLineSpacing
+
+fn text(msg, xOrPos, yOrSize = Null, sizeOrCol = Null, c = Null):
+    if isNumber(xOrPos):
+        _rl.text(msg, xOrPos, yOrSize, sizeOrCol, isInstance(c) ? c.raw() else c)
+    else:
+        _rl.text(msg, rmath.rawArg(xOrPos), yOrSize, isInstance(sizeOrCol) ? sizeOrCol.raw() else sizeOrCol)
+    end
 end
 
-fn drawTextPro(font, text, pos, origin, rotation, fontSize, spacing, c):
-    _rl.drawTextPro(_h(font), text, rmath.rawArg(pos), rmath.rawArg(origin), rotation, fontSize, spacing, col.rawColor(c))
+fn drawTextPro(font, msg, pos, origin, rotation, size = 20, spacing = 1, tint = Null):
+    _rl.drawTextPro(_h(font), msg, rmath.rawArg(pos), rmath.rawArg(origin), rotation, size, spacing, col.rawColor(tint))
 end
 
-fn drawTextCodepoint(font, cp, pos, fontSize, c):
-    _rl.drawTextCodepoint(_h(font), cp, rmath.rawArg(pos), fontSize, col.rawColor(c))
+fn drawTextCodepoint(font, cp, pos, size = 20, tint = Null):
+    _rl.drawTextCodepoint(_h(font), cp, rmath.rawArg(pos), size, col.rawColor(tint))
 end
 
-fn measureTextEx(font, text, fontSize = 20.0, spacing = 1.0):
-    return rmath.wrapVec2(_rl.measureTextEx(_h(font), text, fontSize, spacing))
+fn measureTextEx(font, msg, size = 20, spacing = 1):
+    return rmath.wrapVec2(_rl.measureTextEx(_h(font), msg, size, spacing))
 end
 
-fn getGlyphIndex(font, cp):
-    return _rl.getGlyphIndex(_h(font), cp)
-end
-
-fn getGlyphAtlasRec(font, cp):
-    return rmath.wrapRect(_rl.getGlyphAtlasRec(_h(font), cp))
-end
+# ---- Text Utilities (Direct C Bindings) ----
+let codepointCount = _rl.codepointCount
+let codepoints     = _rl.codepoints
+let toUpper        = _rl.toUpper
+let toLower        = _rl.toLower
+let toPascal       = _rl.toPascal
+let toSnake        = _rl.toSnake
+let toCamel        = _rl.toCamel

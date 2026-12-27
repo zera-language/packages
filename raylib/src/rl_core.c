@@ -27,7 +27,6 @@ RL_DEFINE_VOID0(rl_showCursor, ShowCursor)
 RL_DEFINE_VOID0(rl_hideCursor, HideCursor)
 RL_DEFINE_VOID0(rl_enableCursor, EnableCursor)
 RL_DEFINE_VOID0(rl_disableCursor, DisableCursor)
-RL_DEFINE_VOID0(rl_beginDrawing, BeginDrawing)
 RL_DEFINE_VOID0(rl_endDrawing, EndDrawing)
 RL_DEFINE_VOID0(rl_endMode2D, EndMode2D)
 RL_DEFINE_VOID0(rl_endMode3D, EndMode3D)
@@ -50,12 +49,32 @@ RL_DEFINE_FLT0(rl_getFrameTime, GetFrameTime)
 RL_DEFINE_FLT0(rl_getTime, GetTime)
 
 static bool rl_initWindow(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    int w = 0, h = 0; const char* title = NULL;
-    if (!rl_expectInt(vm, args[0], "initWindow", &w) ||
-        !rl_expectInt(vm, args[1], "initWindow", &h) ||
-        !rl_expectStr(vm, args[2], "initWindow", &title)) return false;
+    if (!rl_checkArity(vm, argc, 2, 4, "open")) return false;
+    int w = 0, h = 0, fps = 60;
+    const char* title = "Zera";
+    if (!rl_expectInt(vm, args[0], "open", &w) ||
+        !rl_expectInt(vm, args[1], "open", &h)) return false;
+    if (argc >= 3 && !zera_isNull(args[2]) && !rl_expectStr(vm, args[2], "open", &title)) return false;
+    if (argc >= 4 && !zera_isNull(args[3]) && !rl_expectInt(vm, args[3], "open", &fps)) return false;
     InitWindow(w, h, title);
+    if (fps > 0) SetTargetFPS(fps);
+    *out = zera_valNull();
+    return true;
+}
+
+static bool rl_running(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    (void)vm; (void)argc; (void)args;
+    *out = zera_valBool(!WindowShouldClose());
+    return true;
+}
+
+static bool rl_begin(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (!rl_checkArity(vm, argc, 0, 1, "begin")) return false;
+    Color bg;
+    bool clearBg = (argc == 1 && !zera_isNull(args[0]));
+    if (clearBg && !rl_expectColor(vm, args[0], "begin", &bg)) return false;
+    BeginDrawing();
+    if (clearBg) ClearBackground(bg);
     *out = zera_valNull();
     return true;
 }
@@ -243,9 +262,9 @@ static bool rl_getClipboardText(zeraVM* vm, int argc, zeraValue* args, zeraValue
 /* ---- Drawing Modes ---- */
 
 static bool rl_clearBackground(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    Color c;
-    if (!rl_expectColor(vm, args[0], "clearBackground", &c)) return false;
+    if (!rl_checkArity(vm, argc, 0, 1, "clear")) return false;
+    Color c = BLACK;
+    if (argc == 1 && !zera_isNull(args[0]) && !rl_expectColor(vm, args[0], "clear", &c)) return false;
     ClearBackground(c);
     *out = zera_valNull();
     return true;
@@ -290,12 +309,19 @@ static bool rl_beginShaderMode(zeraVM* vm, int argc, zeraValue* args, zeraValue*
 RL_DEFINE_INT1_VOID(rl_beginBlendMode, "beginBlendMode", BeginBlendMode)
 
 static bool rl_beginScissorMode(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
+    if (argc == 1) {
+        Rectangle r;
+        if (!rl_expectRect(vm, args[0], "beginScissor", &r)) return false;
+        BeginScissorMode((int)r.x, (int)r.y, (int)r.width, (int)r.height);
+        *out = zera_valNull();
+        return true;
+    }
+    if (!rl_checkArity(vm, argc, 4, 4, "beginScissor")) return false;
     int x = 0, y = 0, w = 0, h = 0;
-    if (!rl_expectInt(vm, args[0], "beginScissorMode", &x) ||
-        !rl_expectInt(vm, args[1], "beginScissorMode", &y) ||
-        !rl_expectInt(vm, args[2], "beginScissorMode", &w) ||
-        !rl_expectInt(vm, args[3], "beginScissorMode", &h)) return false;
+    if (!rl_expectInt(vm, args[0], "beginScissor", &x) ||
+        !rl_expectInt(vm, args[1], "beginScissor", &y) ||
+        !rl_expectInt(vm, args[2], "beginScissor", &w) ||
+        !rl_expectInt(vm, args[3], "beginScissor", &h)) return false;
     BeginScissorMode(x, y, w, h);
     *out = zera_valNull();
     return true;
@@ -719,119 +745,120 @@ RL_DEFINE_VOID0(rl_startAutomationEventRecording, StartAutomationEventRecording)
 RL_DEFINE_VOID0(rl_stopAutomationEventRecording, StopAutomationEventRecording)
 
 static const zeraModuleEntry rl_coreEntries[] = {
-    ZERA_MODULE_FN("initWindow",               rl_initWindow,               3),
-    ZERA_MODULE_FN("closeWindow",              rl_closeWindow,              0),
-    ZERA_MODULE_FN("windowShouldClose",        rl_windowShouldClose,        0),
-    ZERA_MODULE_FN("isWindowReady",            rl_isWindowReady,            0),
-    ZERA_MODULE_FN("isWindowFullscreen",       rl_isWindowFullscreen,       0),
-    ZERA_MODULE_FN("isWindowHidden",           rl_isWindowHidden,           0),
-    ZERA_MODULE_FN("isWindowMinimized",        rl_isWindowMinimized,        0),
-    ZERA_MODULE_FN("isWindowMaximized",        rl_isWindowMaximized,        0),
-    ZERA_MODULE_FN("isWindowFocused",          rl_isWindowFocused,          0),
-    ZERA_MODULE_FN("isWindowResized",          rl_isWindowResized,          0),
-    ZERA_MODULE_FN("isWindowState",            rl_isWindowState,            1),
-    ZERA_MODULE_FN("setWindowState",           rl_setWindowState,           1),
-    ZERA_MODULE_FN("clearWindowState",         rl_clearWindowState,         1),
-    ZERA_MODULE_FN("toggleFullscreen",         rl_toggleFullscreen,         0),
-    ZERA_MODULE_FN("toggleBorderlessWindowed", rl_toggleBorderlessWindowed, 0),
-    ZERA_MODULE_FN("maximizeWindow",           rl_maximizeWindow,           0),
-    ZERA_MODULE_FN("minimizeWindow",           rl_minimizeWindow,           0),
-    ZERA_MODULE_FN("restoreWindow",            rl_restoreWindow,            0),
-    ZERA_MODULE_FN("setWindowIcon",            rl_setWindowIcon,            1),
-    ZERA_MODULE_FN("setWindowTitle",           rl_setWindowTitle,           1),
-    ZERA_MODULE_FN("setWindowPosition",        rl_setWindowPosition,        2),
-    ZERA_MODULE_FN("setWindowMonitor",         rl_setWindowMonitor,         1),
-    ZERA_MODULE_FN("setWindowMinSize",         rl_setWindowMinSize,         2),
-    ZERA_MODULE_FN("setWindowMaxSize",         rl_setWindowMaxSize,         2),
-    ZERA_MODULE_FN("setWindowSize",            rl_setWindowSize,            2),
-    ZERA_MODULE_FN("setWindowOpacity",         rl_setWindowOpacity,         1),
-    ZERA_MODULE_FN("setWindowFocused",         rl_setWindowFocused,         0),
-    ZERA_MODULE_FN("getScreenWidth",           rl_getScreenWidth,           0),
-    ZERA_MODULE_FN("getScreenHeight",          rl_getScreenHeight,          0),
-    ZERA_MODULE_FN("getRenderWidth",           rl_getRenderWidth,           0),
-    ZERA_MODULE_FN("getRenderHeight",          rl_getRenderHeight,          0),
-    ZERA_MODULE_FN("getMonitorCount",          rl_getMonitorCount,          0),
-    ZERA_MODULE_FN("getCurrentMonitor",        rl_getCurrentMonitor,        0),
-    ZERA_MODULE_FN("getMonitorPosition",       rl_getMonitorPosition,       1),
-    ZERA_MODULE_FN("getMonitorWidth",          rl_getMonitorWidth,          1),
-    ZERA_MODULE_FN("getMonitorHeight",         rl_getMonitorHeight,         1),
-    ZERA_MODULE_FN("getMonitorPhysicalWidth",  rl_getMonitorPhysicalWidth,  1),
-    ZERA_MODULE_FN("getMonitorPhysicalHeight", rl_getMonitorPhysicalHeight, 1),
-    ZERA_MODULE_FN("getMonitorRefreshRate",    rl_getMonitorRefreshRate,    1),
-    ZERA_MODULE_FN("getMonitorName",           rl_getMonitorName,           1),
-    ZERA_MODULE_FN("getWindowPosition",        rl_getWindowPosition,        0),
-    ZERA_MODULE_FN("getWindowScaleDPI",        rl_getWindowScaleDPI,        0),
-    ZERA_MODULE_FN("setClipboardText",         rl_setClipboardText,         1),
-    ZERA_MODULE_FN("getClipboardText",         rl_getClipboardText,         0),
-    ZERA_MODULE_FN("enableEventWaiting",       rl_enableEventWaiting,       0),
-    ZERA_MODULE_FN("disableEventWaiting",      rl_disableEventWaiting,      0),
-    ZERA_MODULE_FN("showCursor",               rl_showCursor,               0),
-    ZERA_MODULE_FN("hideCursor",               rl_hideCursor,               0),
-    ZERA_MODULE_FN("isCursorHidden",           rl_isCursorHidden,           0),
-    ZERA_MODULE_FN("enableCursor",             rl_enableCursor,             0),
-    ZERA_MODULE_FN("disableCursor",            rl_disableCursor,            0),
-    ZERA_MODULE_FN("isCursorOnScreen",         rl_isCursorOnScreen,         0),
-    ZERA_MODULE_FN("clearBackground",          rl_clearBackground,          1),
-    ZERA_MODULE_FN("beginDrawing",             rl_beginDrawing,             0),
-    ZERA_MODULE_FN("endDrawing",               rl_endDrawing,               0),
-    ZERA_MODULE_FN("beginMode2D",              rl_beginMode2D,              1),
-    ZERA_MODULE_FN("endMode2D",                rl_endMode2D,                0),
-    ZERA_MODULE_FN("beginMode3D",              rl_beginMode3D,              1),
-    ZERA_MODULE_FN("endMode3D",                rl_endMode3D,                0),
-    ZERA_MODULE_FN("beginTextureMode",         rl_beginTextureMode,         1),
-    ZERA_MODULE_FN("endTextureMode",           rl_endTextureMode,           0),
-    ZERA_MODULE_FN("beginShaderMode",          rl_beginShaderMode,          1),
-    ZERA_MODULE_FN("endShaderMode",            rl_endShaderMode,            0),
-    ZERA_MODULE_FN("beginBlendMode",           rl_beginBlendMode,           1),
-    ZERA_MODULE_FN("endBlendMode",             rl_endBlendMode,             0),
-    ZERA_MODULE_FN("beginScissorMode",         rl_beginScissorMode,         4),
-    ZERA_MODULE_FN("endScissorMode",           rl_endScissorMode,           0),
-    ZERA_MODULE_FN("loadShader",               rl_loadShader,               2),
-    ZERA_MODULE_FN("loadShaderFromMemory",     rl_loadShaderFromMemory,     2),
-    ZERA_MODULE_FN("isShaderValid",            rl_isShaderValid,            1),
-    ZERA_MODULE_FN("getShaderLocation",        rl_getShaderLocation,        2),
-    ZERA_MODULE_FN("getShaderLocationAttrib",  rl_getShaderLocationAttrib,  2),
-    ZERA_MODULE_FN("setShaderValue",           rl_setShaderValue,           4),
-    ZERA_MODULE_FN("setShaderValueMatrix",     rl_setShaderValueMatrix,     3),
-    ZERA_MODULE_FN("setShaderValueTexture",    rl_setShaderValueTexture,    3),
-    ZERA_MODULE_FN("unloadShader",             rl_unloadShader,             1),
-    ZERA_MODULE_FN("getScreenToWorldRay",      rl_getScreenToWorldRay,      2),
-    ZERA_MODULE_FN("getScreenToWorldRayEx",    rl_getScreenToWorldRayEx,    4),
-    ZERA_MODULE_FN("getWorldToScreen",         rl_getWorldToScreen,         2),
-    ZERA_MODULE_FN("getWorldToScreenEx",       rl_getWorldToScreenEx,       4),
-    ZERA_MODULE_FN("getWorldToScreen2D",       rl_getWorldToScreen2D,       2),
-    ZERA_MODULE_FN("getScreenToWorld2D",       rl_getScreenToWorld2D,       2),
-    ZERA_MODULE_FN("getCameraMatrix",          rl_getCameraMatrix,          1),
-    ZERA_MODULE_FN("getCameraMatrix2D",        rl_getCameraMatrix2D,        1),
-    ZERA_MODULE_FN("updateCamera",             rl_updateCamera,             2),
-    ZERA_MODULE_FN("updateCameraPro",          rl_updateCameraPro,          4),
-    ZERA_MODULE_FN("setTargetFPS",             rl_setTargetFPS,             1),
-    ZERA_MODULE_FN("getFrameTime",             rl_getFrameTime,             0),
-    ZERA_MODULE_FN("getTime",                  rl_getTime,                  0),
-    ZERA_MODULE_FN("getFPS",                   rl_getFPS,                   0),
-    ZERA_MODULE_FN("swapScreenBuffer",         rl_swapScreenBuffer,         0),
-    ZERA_MODULE_FN("pollInputEvents",          rl_pollInputEvents,          0),
-    ZERA_MODULE_FN("waitTime",                 rl_waitTime,                 1),
-    ZERA_MODULE_FN("setRandomSeed",            rl_setRandomSeed,            1),
-    ZERA_MODULE_FN("getRandomValue",           rl_getRandomValue,           2),
-    ZERA_MODULE_FN("takeScreenshot",           rl_takeScreenshot,           1),
-    ZERA_MODULE_FN("setConfigFlags",           rl_setConfigFlags,           1),
-    ZERA_MODULE_FN("setTraceLogLevel",         rl_setTraceLogLevel,         1),
-    ZERA_MODULE_FN("openURL",                  rl_openURL,                  1),
-    ZERA_MODULE_FN("compressData",             rl_compressText,             1),
-    ZERA_MODULE_FN("decompressData",           rl_decompressText,           1),
-    ZERA_MODULE_FN("encodeDataBase64",         rl_encodeBase64,             1),
-    ZERA_MODULE_FN("decodeDataBase64",         rl_decodeBase64,             1),
-    ZERA_MODULE_FN("computeCRC32",             rl_computeCRC32,             1),
-    ZERA_MODULE_FN("isFileDropped",            rl_isFileDropped,            0),
-    ZERA_MODULE_FN("loadDroppedFiles",         rl_loadDroppedFiles,         0),
-    ZERA_MODULE_FN("loadAutomationEventList",  rl_loadAutomationEventList,  1),
-    ZERA_MODULE_FN("exportAutomationEventList",rl_exportAutomationEventList,2),
-    ZERA_MODULE_FN("unloadAutomationEventList",rl_unloadAutomationEventList,1),
-    ZERA_MODULE_FN("setAutomationEventList",   rl_setAutomationEventList,   1),
-    ZERA_MODULE_FN("setAutomationEventBaseFrame",rl_setAutomationEventBaseFrame,1),
-    ZERA_MODULE_FN("startAutomationEventRecording",rl_startAutomationEventRecording,0),
-    ZERA_MODULE_FN("stopAutomationEventRecording", rl_stopAutomationEventRecording, 0),
+    ZERA_MODULE_FN("open",                     rl_initWindow,               -1),
+    ZERA_MODULE_FN("close",                    rl_closeWindow,               0),
+    ZERA_MODULE_FN("running",                  rl_running,                   0),
+    ZERA_MODULE_FN("shouldClose",              rl_windowShouldClose,         0),
+    ZERA_MODULE_FN("begin",                    rl_begin,                    -1),
+    ZERA_MODULE_FN("endFrame",                 rl_endDrawing,                0),
+    ZERA_MODULE_FN("clear",                    rl_clearBackground,          -1),
+    ZERA_MODULE_FN("isReady",                  rl_isWindowReady,             0),
+    ZERA_MODULE_FN("isFullscreen",             rl_isWindowFullscreen,        0),
+    ZERA_MODULE_FN("isHidden",                 rl_isWindowHidden,            0),
+    ZERA_MODULE_FN("isMinimized",              rl_isWindowMinimized,         0),
+    ZERA_MODULE_FN("isMaximized",              rl_isWindowMaximized,         0),
+    ZERA_MODULE_FN("isFocused",                rl_isWindowFocused,           0),
+    ZERA_MODULE_FN("isResized",                rl_isWindowResized,           0),
+    ZERA_MODULE_FN("isState",                  rl_isWindowState,             1),
+    ZERA_MODULE_FN("setFlags",                 rl_setConfigFlags,            1),
+    ZERA_MODULE_FN("setState",                 rl_setWindowState,            1),
+    ZERA_MODULE_FN("clearState",               rl_clearWindowState,          1),
+    ZERA_MODULE_FN("setLogLevel",              rl_setTraceLogLevel,          1),
+    ZERA_MODULE_FN("toggleFullscreen",         rl_toggleFullscreen,          0),
+    ZERA_MODULE_FN("toggleBorderless",         rl_toggleBorderlessWindowed,  0),
+    ZERA_MODULE_FN("maximize",                 rl_maximizeWindow,            0),
+    ZERA_MODULE_FN("minimize",                 rl_minimizeWindow,            0),
+    ZERA_MODULE_FN("restore",                  rl_restoreWindow,             0),
+    ZERA_MODULE_FN("setIcon",                  rl_setWindowIcon,             1),
+    ZERA_MODULE_FN("setTitle",                 rl_setWindowTitle,            1),
+    ZERA_MODULE_FN("setPos",                   rl_setWindowPosition,         2),
+    ZERA_MODULE_FN("setMonitor",               rl_setWindowMonitor,          1),
+    ZERA_MODULE_FN("setMinSize",               rl_setWindowMinSize,          2),
+    ZERA_MODULE_FN("setMaxSize",               rl_setWindowMaxSize,          2),
+    ZERA_MODULE_FN("setSize",                  rl_setWindowSize,             2),
+    ZERA_MODULE_FN("setOpacity",               rl_setWindowOpacity,          1),
+    ZERA_MODULE_FN("focus",                    rl_setWindowFocused,          0),
+    ZERA_MODULE_FN("width",                    rl_getScreenWidth,            0),
+    ZERA_MODULE_FN("height",                   rl_getScreenHeight,           0),
+    ZERA_MODULE_FN("renderWidth",              rl_getRenderWidth,            0),
+    ZERA_MODULE_FN("renderHeight",             rl_getRenderHeight,           0),
+    ZERA_MODULE_FN("monitorCount",             rl_getMonitorCount,           0),
+    ZERA_MODULE_FN("monitor",                  rl_getCurrentMonitor,         0),
+    ZERA_MODULE_FN("monitorPos",               rl_getMonitorPosition,        1),
+    ZERA_MODULE_FN("monitorWidth",             rl_getMonitorWidth,           1),
+    ZERA_MODULE_FN("monitorHeight",            rl_getMonitorHeight,          1),
+    ZERA_MODULE_FN("monitorPhysicalWidth",     rl_getMonitorPhysicalWidth,   1),
+    ZERA_MODULE_FN("monitorPhysicalHeight",    rl_getMonitorPhysicalHeight,  1),
+    ZERA_MODULE_FN("monitorHz",                rl_getMonitorRefreshRate,     1),
+    ZERA_MODULE_FN("monitorName",              rl_getMonitorName,            1),
+    ZERA_MODULE_FN("windowPos",                rl_getWindowPosition,         0),
+    ZERA_MODULE_FN("dpi",                      rl_getWindowScaleDPI,         0),
+    ZERA_MODULE_FN("setClipboard",             rl_setClipboardText,          1),
+    ZERA_MODULE_FN("clipboard",                rl_getClipboardText,          0),
+    ZERA_MODULE_FN("enableEventWaiting",       rl_enableEventWaiting,        0),
+    ZERA_MODULE_FN("disableEventWaiting",      rl_disableEventWaiting,       0),
+    ZERA_MODULE_FN("showCursor",               rl_showCursor,                0),
+    ZERA_MODULE_FN("hideCursor",               rl_hideCursor,                0),
+    ZERA_MODULE_FN("cursorHidden",             rl_isCursorHidden,            0),
+    ZERA_MODULE_FN("enableCursor",             rl_enableCursor,              0),
+    ZERA_MODULE_FN("disableCursor",            rl_disableCursor,             0),
+    ZERA_MODULE_FN("cursorOnScreen",           rl_isCursorOnScreen,          0),
+    ZERA_MODULE_FN("begin2D",                  rl_beginMode2D,               1),
+    ZERA_MODULE_FN("end2D",                    rl_endMode2D,                 0),
+    ZERA_MODULE_FN("begin3D",                  rl_beginMode3D,               1),
+    ZERA_MODULE_FN("end3D",                    rl_endMode3D,                 0),
+    ZERA_MODULE_FN("beginTexture",             rl_beginTextureMode,          1),
+    ZERA_MODULE_FN("endTexture",               rl_endTextureMode,            0),
+    ZERA_MODULE_FN("beginShader",              rl_beginShaderMode,           1),
+    ZERA_MODULE_FN("endShader",                rl_endShaderMode,             0),
+    ZERA_MODULE_FN("beginBlend",               rl_beginBlendMode,            1),
+    ZERA_MODULE_FN("endBlend",                 rl_endBlendMode,              0),
+    ZERA_MODULE_FN("beginScissor",             rl_beginScissorMode,         -1),
+    ZERA_MODULE_FN("endScissor",               rl_endScissorMode,            0),
+    ZERA_MODULE_FN("loadShader",               rl_loadShader,                2),
+    ZERA_MODULE_FN("loadShaderCode",           rl_loadShaderFromMemory,      2),
+    ZERA_MODULE_FN("isShaderValid",            rl_isShaderValid,             1),
+    ZERA_MODULE_FN("shaderLoc",                rl_getShaderLocation,         2),
+    ZERA_MODULE_FN("shaderAttrib",             rl_getShaderLocationAttrib,   2),
+    ZERA_MODULE_FN("setShaderValue",           rl_setShaderValue,            4),
+    ZERA_MODULE_FN("setShaderMatrix",          rl_setShaderValueMatrix,      3),
+    ZERA_MODULE_FN("setShaderTexture",         rl_setShaderValueTexture,     3),
+    ZERA_MODULE_FN("unloadShader",             rl_unloadShader,              1),
+    ZERA_MODULE_FN("screenRay",                rl_getScreenToWorldRay,       2),
+    ZERA_MODULE_FN("screenRayEx",              rl_getScreenToWorldRayEx,     4),
+    ZERA_MODULE_FN("worldToScreen",            rl_getWorldToScreen,          2),
+    ZERA_MODULE_FN("worldToScreenEx",          rl_getWorldToScreenEx,        4),
+    ZERA_MODULE_FN("worldToScreen2D",          rl_getWorldToScreen2D,        2),
+    ZERA_MODULE_FN("screenToWorld2D",          rl_getScreenToWorld2D,        2),
+    ZERA_MODULE_FN("cameraMatrix",             rl_getCameraMatrix,           1),
+    ZERA_MODULE_FN("cameraMatrix2D",           rl_getCameraMatrix2D,         1),
+    ZERA_MODULE_FN("updateCamera",             rl_updateCamera,              2),
+    ZERA_MODULE_FN("updateCameraPro",          rl_updateCameraPro,           4),
+    ZERA_MODULE_FN("setFPS",                   rl_setTargetFPS,              1),
+    ZERA_MODULE_FN("dt",                       rl_getFrameTime,              0),
+    ZERA_MODULE_FN("time",                     rl_getTime,                   0),
+    ZERA_MODULE_FN("getFPS",                   rl_getFPS,                    0),
+    ZERA_MODULE_FN("swapBuffers",              rl_swapScreenBuffer,          0),
+    ZERA_MODULE_FN("pollEvents",               rl_pollInputEvents,           0),
+    ZERA_MODULE_FN("wait",                     rl_waitTime,                  1),
+    ZERA_MODULE_FN("seed",                     rl_setRandomSeed,             1),
+    ZERA_MODULE_FN("rand",                     rl_getRandomValue,            2),
+    ZERA_MODULE_FN("screenshot",               rl_takeScreenshot,            1),
+    ZERA_MODULE_FN("openURL",                  rl_openURL,                   1),
+    ZERA_MODULE_FN("compress",                 rl_compressText,              1),
+    ZERA_MODULE_FN("decompress",               rl_decompressText,            1),
+    ZERA_MODULE_FN("toBase64",                 rl_encodeBase64,              1),
+    ZERA_MODULE_FN("fromBase64",               rl_decodeBase64,              1),
+    ZERA_MODULE_FN("crc32",                    rl_computeCRC32,              1),
+    ZERA_MODULE_FN("filesDropped",             rl_isFileDropped,             0),
+    ZERA_MODULE_FN("droppedFiles",             rl_loadDroppedFiles,          0),
+    ZERA_MODULE_FN("loadAutoEvents",           rl_loadAutomationEventList,   1),
+    ZERA_MODULE_FN("exportAutoEvents",         rl_exportAutomationEventList, 2),
+    ZERA_MODULE_FN("unloadAutoEvents",         rl_unloadAutomationEventList, 1),
+    ZERA_MODULE_FN("setAutoEvents",            rl_setAutomationEventList,    1),
+    ZERA_MODULE_FN("setAutoBaseFrame",         rl_setAutomationEventBaseFrame,1),
+    ZERA_MODULE_FN("startAutoRecord",          rl_startAutomationEventRecording,0),
+    ZERA_MODULE_FN("stopAutoRecord",           rl_stopAutomationEventRecording, 0),
 };
 
 bool rl_registerCore(zeraVM* vm, zeraObjModule* mod) {

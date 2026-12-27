@@ -27,10 +27,10 @@ class FireParticle:
     init(x, y):
         self.x = x
         self.y = y
-        self.vx = rl.getRandomValue(-80, 80) / 10.0
-        self.vy = rl.getRandomValue(-80, 80) / 10.0
+        self.vx = rl.rand(-80, 80) / 10.0
+        self.vy = rl.rand(-80, 80) / 10.0
         self.life = 1.0
-        match rl.getRandomValue(0, 2):
+        match rl.rand(0, 2):
             case 0: self.color = [255, 220, 0]
             case 1: self.color = [255, 100, 0]
             default: self.color = [255, 30, 30]
@@ -47,18 +47,17 @@ class FireParticle:
 
     draw():
         let alpha = int(self.life * 255.0)
-        rl.drawCircle(self.x, self.y, self.life * 5.0, [self.color[0], self.color[1], self.color[2], alpha])
+        rl.circle(self.x, self.y, self.life * 5.0, [self.color[0], self.color[1], self.color[2], alpha])
     end
 end
 
 class Minesweeper:
     init(headless = False):
         if headless:
-            rl.setTraceLogLevel(rl.LOG_NONE)
-            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+            rl.setLogLevel(rl.LOG_NONE)
+            rl.setFlags(rl.FLAG_WINDOW_HIDDEN)
         end
-        rl.initWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Zera Minesweeper - Cyberpunk Edition")
-        rl.setTargetFPS(60)
+        rl.open(SCREEN_WIDTH, SCREEN_HEIGHT, "Zera Minesweeper - Cyberpunk Edition", 60)
 
         self.state = STATE_PLAYING
         self.firstClick = True
@@ -129,8 +128,8 @@ class Minesweeper:
     placeMines(startCol, startRow):
         let minesPlaced = 0
         while minesPlaced < 40:
-            let rCol = rl.getRandomValue(0, COLS - 1)
-            let rRow = rl.getRandomValue(0, ROWS - 1)
+            let rCol = rl.rand(0, COLS - 1)
+            let rRow = rl.rand(0, ROWS - 1)
             if !(rCol == startCol and rRow == startRow) and self.mines[rCol][rRow] == 0:
                 self.mines[rCol][rRow] = 1
                 minesPlaced += 1
@@ -217,17 +216,17 @@ class Minesweeper:
     end
 
     handleInput():
-        if rl.isKeyPressed(rl.KEY_R):
+        if rl.keyPressed(rl.KEY_R):
             self.reset()
             return
         end
 
-        let mouseX = rl.getMouseX()
-        let mouseY = rl.getMouseY()
+        let mouseX = rl.mouseX()
+        let mouseY = rl.mouseY()
 
         let faceX = SCREEN_WIDTH // 2 - 20
         let faceY = TOP_BAR_HEIGHT // 2 - 20
-        if rl.isMouseButtonPressed(rl.MOUSE_BUTTON_LEFT):
+        if rl.mousePressed(rl.MOUSE_BUTTON_LEFT):
             if mouseX >= faceX and mouseX <= faceX + 40 and mouseY >= faceY and mouseY <= faceY + 40:
                 self.reset()
                 return
@@ -243,7 +242,7 @@ class Minesweeper:
             let row = (mouseY - TOP_BAR_HEIGHT) // CELL_SIZE
 
             if col >= 0 and col < COLS and row >= 0 and row < ROWS:
-                if rl.isMouseButtonPressed(rl.MOUSE_BUTTON_LEFT):
+                if rl.mousePressed(rl.MOUSE_BUTTON_LEFT):
                     if self.firstClick:
                         self.firstClick = False
                         self.placeMines(col, row)
@@ -253,7 +252,7 @@ class Minesweeper:
                     if self.state == STATE_PLAYING and self.checkWin():
                         self.state = STATE_WON
                     end
-                elif rl.isMouseButtonPressed(rl.MOUSE_BUTTON_RIGHT):
+                elif rl.mousePressed(rl.MOUSE_BUTTON_RIGHT):
                     self.toggleFlag(col, row)
                 end
             end
@@ -281,101 +280,96 @@ class Minesweeper:
     end
 
     draw():
-        rl.withDrawing(fn():
-            rl.clearBackground([15, 15, 20, 255])
+        rl.begin([15, 15, 20, 255])
 
-            rl.drawRectangle(0, 0, SCREEN_WIDTH, TOP_BAR_HEIGHT, [22, 22, 28, 255])
-            rl.drawLineEx(rl.vec2(0, TOP_BAR_HEIGHT - 2), rl.vec2(SCREEN_WIDTH, TOP_BAR_HEIGHT - 2), 2.0, [0, 180, 240, 255])
+        rl.rect(0, 0, SCREEN_WIDTH, TOP_BAR_HEIGHT, [22, 22, 28, 255])
+        rl.line(0, TOP_BAR_HEIGHT - 2, SCREEN_WIDTH, TOP_BAR_HEIGHT - 2, [0, 180, 240, 255], 2.0)
 
-            rl.drawText("MINES", 20, 15, 12, rl.GRAY)
-            rl.drawText(str(self.minesLeft), 20, 32, 22, [255, 60, 80, 255])
+        rl.text("MINES", 20, 15, 12, rl.GRAY)
+        rl.text(str(self.minesLeft), 20, 32, 22, [255, 60, 80, 255])
 
-            rl.drawText("TIME", SCREEN_WIDTH - 80, 15, 12, rl.GRAY)
-            rl.drawText(str(self.timer), SCREEN_WIDTH - 80, 32, 22, [255, 200, 0, 255])
+        rl.text("TIME", SCREEN_WIDTH - 80, 15, 12, rl.GRAY)
+        rl.text(str(self.timer), SCREEN_WIDTH - 80, 32, 22, [255, 200, 0, 255])
 
-            let faceX = SCREEN_WIDTH // 2 - 20
-            let faceY = TOP_BAR_HEIGHT // 2 - 20
-            rl.drawRectangle(faceX, faceY, 40, 40, [32, 32, 40, 255])
-            rl.drawRectangleLines(faceX, faceY, 40, 40, [0, 180, 240, 255])
+        let faceX = SCREEN_WIDTH // 2 - 20
+        let faceY = TOP_BAR_HEIGHT // 2 - 20
+        rl.rect(faceX, faceY, 40, 40, [32, 32, 40, 255])
+        rl.rectLines(faceX, faceY, 40, 40, [0, 180, 240, 255])
 
-            match self.state:
-                case STATE_PLAYING: rl.drawText(":)", faceX + 13, faceY + 11, 20, rl.GOLD)
-                case STATE_LOST:    rl.drawText("X(", faceX + 11, faceY + 11, 20, [255, 50, 50, 255])
-                default:            rl.drawText("B)", faceX + 11, faceY + 11, 20, rl.LIME)
-            end
+        match self.state:
+            case STATE_PLAYING: rl.text(":)", faceX + 13, faceY + 11, 20, rl.GOLD)
+            case STATE_LOST:    rl.text("X(", faceX + 11, faceY + 11, 20, [255, 50, 50, 255])
+            default:            rl.text("B)", faceX + 11, faceY + 11, 20, rl.LIME)
+        end
 
-            let mx = rl.getMouseX()
-            let my = rl.getMouseY()
+        let mx = rl.mouseX()
+        let my = rl.mouseY()
 
-            for col in 0..(COLS - 1):
-                for row in 0..(ROWS - 1):
-                    let cx = col * CELL_SIZE
-                    let cy = row * CELL_SIZE + TOP_BAR_HEIGHT
+        for col in 0..(COLS - 1):
+            for row in 0..(ROWS - 1):
+                let cx = col * CELL_SIZE
+                let cy = row * CELL_SIZE + TOP_BAR_HEIGHT
 
-                    if self.revealed[col][row] == 1:
-                        if self.mines[col][row] == 1:
-                            let mineBg = (col == self.explodedCol and row == self.explodedRow)
-                                ? [255, 50, 50, 255] else [35, 35, 45, 255]
-                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, mineBg)
-                            rl.drawCircle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 7, [10, 10, 15, 255])
-                            rl.drawCircle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 4, [255, 60, 80, 255])
-                        else:
-                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [22, 22, 28, 255])
-                            rl.drawRectangleLines(cx, cy, CELL_SIZE, CELL_SIZE, [30, 30, 36, 255])
-
-                            let numMines = self.neighborMines[col][row]
-                            if numMines > 0:
-                                let numColor = (numMines >= 1 and numMines <= 7)
-                                    ? NUMBER_COLORS[numMines - 1] else rl.GRAY
-                                rl.drawText(str(numMines), cx + 11, cy + 7, 18, numColor)
-                            end
-                        end
+                if self.revealed[col][row] == 1:
+                    if self.mines[col][row] == 1:
+                        let mineBg = (col == self.explodedCol and row == self.explodedRow)
+                            ? [255, 50, 50, 255] else [35, 35, 45, 255]
+                        rl.rect(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, mineBg)
+                        rl.circle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 7, [10, 10, 15, 255])
+                        rl.circle(cx + CELL_SIZE // 2, cy + CELL_SIZE // 2, 4, [255, 60, 80, 255])
                     else:
-                        rl.drawRectangleGradientV(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [45, 50, 65, 255], [30, 35, 48, 255])
-                        rl.drawRectangleLines(cx, cy, CELL_SIZE, CELL_SIZE, [55, 60, 80, 255])
+                        rl.rect(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [22, 22, 28, 255])
+                        rl.rectLines(cx, cy, CELL_SIZE, CELL_SIZE, [30, 30, 36, 255])
 
-                        if mx >= cx and mx < cx + CELL_SIZE and my >= cy and my < cy + CELL_SIZE:
-                            rl.drawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [0, 180, 240, 40])
+                        let numMines = self.neighborMines[col][row]
+                        if numMines > 0:
+                            let numColor = (numMines >= 1 and numMines <= 7)
+                                ? NUMBER_COLORS[numMines - 1] else rl.GRAY
+                            rl.text(str(numMines), cx + 11, cy + 7, 18, numColor)
                         end
+                    end
+                else:
+                    rl.rectGradientV(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [45, 50, 65, 255], [30, 35, 48, 255])
+                    rl.rectLines(cx, cy, CELL_SIZE, CELL_SIZE, [55, 60, 80, 255])
 
-                        if self.flagged[col][row] == 1:
-                            let fx = cx + CELL_SIZE // 2
-                            let fy = cy + CELL_SIZE // 2
-                            rl.drawLine(fx - 4, fy + 7, fx + 5, fy + 7, rl.RAYWHITE)
-                            rl.drawLine(fx, fy - 7, fx, fy + 7, rl.RAYWHITE)
-                            rl.drawTriangle(
-                                rl.vec2(fx, fy - 6),
-                                rl.vec2(fx, fy + 1),
-                                rl.vec2(fx - 6, fy - 2),
-                                [255, 60, 80, 255]
-                            )
-                        end
+                    if mx >= cx and mx < cx + CELL_SIZE and my >= cy and my < cy + CELL_SIZE:
+                        rl.rect(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, [0, 180, 240, 40])
+                    end
+
+                    if self.flagged[col][row] == 1:
+                        let fx = cx + CELL_SIZE // 2
+                        let fy = cy + CELL_SIZE // 2
+                        rl.line(fx - 4, fy + 7, fx + 5, fy + 7, rl.RAYWHITE)
+                        rl.line(fx, fy - 7, fx, fy + 7, rl.RAYWHITE)
+                        rl.triangle([fx, fy - 6], [fx, fy + 1], [fx - 6, fy - 2], [255, 60, 80, 255])
                     end
                 end
             end
+        end
 
-            for p in self.particles:
-                p.draw()
-            end
+        for p in self.particles:
+            p.draw()
+        end
 
-            if self.state == STATE_LOST:
-                rl.drawRectangle(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
-                rl.drawRectangleLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [255, 50, 50, 255])
-                rl.drawText("MISSION FAILED", SCREEN_WIDTH // 2 - 85, SCREEN_HEIGHT // 2 - 18, 20, [255, 50, 50, 255])
-                rl.drawText("Press R to reboot", SCREEN_WIDTH // 2 - 50, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
-            elif self.state == STATE_WON:
-                rl.drawRectangle(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
-                rl.drawRectangleLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, rl.LIME)
-                rl.drawText("SYSTEM SECURED", SCREEN_WIDTH // 2 - 90, SCREEN_HEIGHT // 2 - 18, 20, rl.LIME)
-                rl.drawText("Press R to loop", SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
-            end
-        end)
+        if self.state == STATE_LOST:
+            rl.rect(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
+            rl.rectLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [255, 50, 50, 255])
+            rl.text("MISSION FAILED", SCREEN_WIDTH // 2 - 85, SCREEN_HEIGHT // 2 - 18, 20, [255, 50, 50, 255])
+            rl.text("Press R to reboot", SCREEN_WIDTH // 2 - 50, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
+        elif self.state == STATE_WON:
+            rl.rect(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, [15, 15, 20, 220])
+            rl.rectLines(0, SCREEN_HEIGHT // 2 - 30, SCREEN_WIDTH, 60, rl.LIME)
+            rl.text("SYSTEM SECURED", SCREEN_WIDTH // 2 - 90, SCREEN_HEIGHT // 2 - 18, 20, rl.LIME)
+            rl.text("Press R to loop", SCREEN_WIDTH // 2 - 40, SCREEN_HEIGHT // 2 + 8, 11, rl.GRAY)
+        end
+
+        rl.endFrame()
     end
 
     run(maxFrames = 0):
         try:
             let frames = 0
-            while !rl.windowShouldClose():
+            while rl.running():
                 self.handleInput()
                 self.update()
                 self.draw()
@@ -385,7 +379,7 @@ class Minesweeper:
                 end
             end
         finally:
-            rl.closeWindow()
+            rl.close()
         end
     end
 end

@@ -20,11 +20,10 @@ class FloppyGame:
         self.screenHeight = 450
 
         if headless:
-            rl.setTraceLogLevel(rl.LOG_NONE)
-            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+            rl.setLogLevel(rl.LOG_NONE)
+            rl.setFlags(rl.FLAG_WINDOW_HIDDEN)
         end
-        rl.initWindow(self.screenWidth, self.screenHeight, "Floppy Bird Master - Zera + raylib")
-        rl.setTargetFPS(60)
+        rl.open(self.screenWidth, self.screenHeight, "Floppy Bird Master - Zera + raylib", 60)
 
         self.gameOver = False
         self.pause = False
@@ -45,7 +44,7 @@ class FloppyGame:
         self.tubes = []
         for i in 0..(MAX_TUBES - 1):
             let tubeX = 400 + 280 * i
-            let tubeY = -rl.getRandomValue(0, 120)
+            let tubeY = -rl.rand(0, 120)
             self.tubes.append(new Tube(tubeX, tubeY))
         end
     end
@@ -62,7 +61,7 @@ class FloppyGame:
 
     update():
         if !self.gameOver:
-            if rl.isKeyPressed(rl.KEY_P):
+            if rl.keyPressed(rl.KEY_P):
                 self.pause = !self.pause
             end
 
@@ -71,19 +70,19 @@ class FloppyGame:
                     t.x -= self.tubesSpeedX
                 end
 
-                if rl.isKeyDown(rl.KEY_SPACE):
+                if rl.keyDown(rl.KEY_SPACE):
                     self.floppyY -= 3.0
                 else:
                     self.floppyY += 1.5
                 end
 
-                let floppyPos = rl.vec2(self.floppyX, self.floppyY)
+                let floppyPos = [self.floppyX, self.floppyY]
                 for t in self.tubes:
-                    let upperRec = rl.rect(t.x, t.y, TUBES_WIDTH, 255)
-                    let lowerRec = rl.rect(t.x, 600 + t.y - 255, TUBES_WIDTH, 255)
+                    let upperRec = [t.x, t.y, TUBES_WIDTH, 255]
+                    let lowerRec = [t.x, 600 + t.y - 255, TUBES_WIDTH, 255]
 
-                    let collUpper = rl.checkCollisionCircleRec(floppyPos, self.floppyRadius, upperRec)
-                    let collLower = rl.checkCollisionCircleRec(floppyPos, self.floppyRadius, lowerRec)
+                    let collUpper = rl.hitCircleRect(floppyPos, self.floppyRadius, upperRec)
+                    let collLower = rl.hitCircleRect(floppyPos, self.floppyRadius, lowerRec)
                     let collBounds = self.floppyY - self.floppyRadius < 0 or self.floppyY + self.floppyRadius > self.screenHeight
 
                     if collUpper or collLower or collBounds:
@@ -100,71 +99,71 @@ class FloppyGame:
                 end
             end
         else:
-            if rl.isKeyPressed(rl.KEY_ENTER):
+            if rl.keyPressed(rl.KEY_ENTER):
                 self.reset()
             end
         end
     end
 
     draw():
-        rl.withDrawing(fn():
-            rl.clearBackground([12, 12, 24, 255])
+        rl.begin([12, 12, 24, 255])
 
-            if !self.gameOver:
-                for i in 0..15:
-                    let starX = (i * 53) % self.screenWidth
-                    let starY = (i * 29) % self.screenHeight
-                    rl.drawCircle(starX, starY, 1.5, [255, 255, 255, 80])
-                end
-
-                for t in self.tubes:
-                    if t.x > -TUBES_WIDTH and t.x < self.screenWidth + 100:
-                        let upperY = t.y
-                        let lowerY = 600 + t.y - 255
-
-                        rl.drawRectangle(t.x, upperY, TUBES_WIDTH, 255, [0, 200, 80, 255])
-                        rl.drawRectangleLines(t.x, upperY, TUBES_WIDTH, 255, [0, 255, 200, 255])
-
-                        rl.drawRectangle(t.x, lowerY, TUBES_WIDTH, 255, [0, 200, 80, 255])
-                        rl.drawRectangleLines(t.x, lowerY, TUBES_WIDTH, 255, [0, 255, 200, 255])
-                    end
-                end
-
-                rl.drawCircle(self.floppyX, self.floppyY, self.floppyRadius, [255, 200, 0, 255])
-                rl.drawCircleLines(self.floppyX, self.floppyY, self.floppyRadius, [255, 255, 255, 200])
-                rl.drawCircle(self.floppyX + 6, self.floppyY - 5, 3, [255, 255, 255, 255])
-                rl.drawCircle(self.floppyX + 7, self.floppyY - 5, 1.5, [0, 0, 0, 255])
-                rl.drawRectangle(self.floppyX + 12, self.floppyY - 2, 8, 5, [255, 100, 0, 255])
-
-                if self.superfx:
-                    rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [255, 255, 255, 100])
-                    self.superfx = False
-                end
-
-                rl.drawRectangle(15, 15, 130, 80, [16, 16, 32, 200])
-                rl.drawRectangleLines(15, 15, 130, 80, [50, 50, 80, 255])
-                rl.drawText("SCORE", 25, 23, 11, [255, 255, 255, 160])
-                rl.drawText(str(self.score), 25, 38, 24, [0, 255, 200, 255])
-                rl.drawText("HI-SCORE: ${self.hiScore}", 25, 70, 11, [255, 200, 0, 255])
-
-                if self.pause:
-                    rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [0, 0, 0, 180])
-                    rl.drawText("GAME PAUSED", self.screenWidth // 2 - 120, self.screenHeight // 2 - 20, 35, rl.WHITE)
-                end
-            else:
-                rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [5, 5, 12, 255])
-                rl.drawText("FLOPPY MASTER", self.screenWidth // 2 - 170, self.screenHeight // 2 - 70, 45, [255, 200, 0, 255])
-                rl.drawText("GAME OVER", self.screenWidth // 2 - 100, self.screenHeight // 2 + 10, 35, [190, 33, 55, 255])
-                rl.drawText("Final Score: ${self.score}", self.screenWidth // 2 - 65, self.screenHeight // 2 + 65, 20, [255, 255, 255, 200])
-                rl.drawText("Press [ ENTER ] to Play Again", self.screenWidth // 2 - 160, self.screenHeight // 2 + 120, 20, [0, 255, 200, 255])
+        if !self.gameOver:
+            for i in 0..15:
+                let starX = (i * 53) % self.screenWidth
+                let starY = (i * 29) % self.screenHeight
+                rl.circle(starX, starY, 1.5, [255, 255, 255, 80])
             end
-        end)
+
+            for t in self.tubes:
+                if t.x > -TUBES_WIDTH and t.x < self.screenWidth + 100:
+                    let upperY = t.y
+                    let lowerY = 600 + t.y - 255
+
+                    rl.rect(t.x, upperY, TUBES_WIDTH, 255, [0, 200, 80, 255])
+                    rl.rectLines(t.x, upperY, TUBES_WIDTH, 255, [0, 255, 200, 255])
+
+                    rl.rect(t.x, lowerY, TUBES_WIDTH, 255, [0, 200, 80, 255])
+                    rl.rectLines(t.x, lowerY, TUBES_WIDTH, 255, [0, 255, 200, 255])
+                end
+            end
+
+            rl.circle(self.floppyX, self.floppyY, self.floppyRadius, [255, 200, 0, 255])
+            rl.circleLines(self.floppyX, self.floppyY, self.floppyRadius, [255, 255, 255, 200])
+            rl.circle(self.floppyX + 6, self.floppyY - 5, 3, [255, 255, 255, 255])
+            rl.circle(self.floppyX + 7, self.floppyY - 5, 1.5, [0, 0, 0, 255])
+            rl.rect(self.floppyX + 12, self.floppyY - 2, 8, 5, [255, 100, 0, 255])
+
+            if self.superfx:
+                rl.rect(0, 0, self.screenWidth, self.screenHeight, [255, 255, 255, 100])
+                self.superfx = False
+            end
+
+            rl.rect(15, 15, 130, 80, [16, 16, 32, 200])
+            rl.rectLines(15, 15, 130, 80, [50, 50, 80, 255])
+            rl.text("SCORE", 25, 23, 11, [255, 255, 255, 160])
+            rl.text(str(self.score), 25, 38, 24, [0, 255, 200, 255])
+            rl.text("HI-SCORE: ${self.hiScore}", 25, 70, 11, [255, 200, 0, 255])
+
+            if self.pause:
+                rl.rect(0, 0, self.screenWidth, self.screenHeight, [0, 0, 0, 180])
+                rl.text("GAME PAUSED", self.screenWidth // 2 - 120, self.screenHeight // 2 - 20, 35, rl.WHITE)
+            end
+        else:
+            rl.rect(0, 0, self.screenWidth, self.screenHeight, [5, 5, 12, 255])
+            rl.text("FLOPPY MASTER", self.screenWidth // 2 - 170, self.screenHeight // 2 - 70, 45, [255, 200, 0, 255])
+            rl.text("GAME OVER", self.screenWidth // 2 - 100, self.screenHeight // 2 + 10, 35, [190, 33, 55, 255])
+            rl.text("Final Score: ${self.score}", self.screenWidth // 2 - 65, self.screenHeight // 2 + 65, 20, [255, 255, 255, 200])
+            rl.text("Press [ ENTER ] to Play Again", self.screenWidth // 2 - 160, self.screenHeight // 2 + 120, 20, [0, 255, 200, 255])
+        end
+
+        rl.endFrame()
     end
 
     run(maxFrames = 0):
         try:
             let frames = 0
-            while !rl.windowShouldClose():
+            while rl.running():
                 self.update()
                 self.draw()
                 frames += 1
@@ -173,7 +172,7 @@ class FloppyGame:
                 end
             end
         finally:
-            rl.closeWindow()
+            rl.close()
         end
     end
 end

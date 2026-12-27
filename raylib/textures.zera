@@ -1,4 +1,4 @@
-# packages/raylib/textures.zera - Image (CPU), Texture2D & RenderTexture2D (GPU).
+# raylib Images, Textures & RenderTextures Module (textures.zera)
 
 import "./native.zera" as nat
 import "./colors.zera" as col
@@ -7,184 +7,166 @@ import "./math.zera" as rmath
 let _rl = nat._rl
 
 fn _h(v):
-    return isInstance(v) ? v._handle else v
+    if isInstance(v): return v._handle end
+    return v
 end
 
 class Image:
-    init(widthOrHandle, height = Null, bgColor = Null):
-        if isNull(height):
-            self._handle = widthOrHandle
+    init(pathOrHandle):
+        if isHandle(pathOrHandle):
+            self._handle = pathOrHandle
         else:
-            let bg = isNull(bgColor) ? col.BLACK else col.rawColor(bgColor)
-            self._handle = _rl.genImageColor(widthOrHandle, height, bg)
+            self._handle = _rl.loadImage(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
+    valid(): return _rl.isImageValid(self._handle) end
     width(): return _rl.imageWidth(self._handle) end
     height(): return _rl.imageHeight(self._handle) end
-    format(): return _rl.imageGetFormat(self._handle) end
-    isValid(): return _rl.isImageValid(self._handle) end
-
+    formatVal(): return _rl.imageGetFormat(self._handle) end
+    export(path): return _rl.exportImage(self._handle, path) end
+    exportCode(path): return _rl.exportImageAsCode(self._handle, path) end
     copy(): return new Image(_rl.imageCopy(self._handle)) end
-    subImage(rec): return new Image(_rl.imageFromImage(self._handle, rmath.rawArg(rec))) end
-    fromChannel(channel): return new Image(_rl.imageFromChannel(self._handle, channel)) end
+    subImage(r): return new Image(_rl.imageFromImage(self._handle, rmath.rawArg(r))) end
+    channel(ch): return new Image(_rl.imageFromChannel(self._handle, ch)) end
 
-    setFormat(newFormat): _rl.imageFormat(self._handle, newFormat) end
-    crop(rec): _rl.imageCrop(self._handle, rmath.rawArg(rec)) end
+    setFormat(fmt): _rl.imageFormat(self._handle, fmt) end
+    crop(r): _rl.imageCrop(self._handle, rmath.rawArg(r)) end
     alphaPremultiply(): _rl.imageAlphaPremultiply(self._handle) end
-    blurGaussian(blurSize): _rl.imageBlurGaussian(self._handle, blurSize) end
-    resize(newW, newH): _rl.imageResize(self._handle, newW, newH) end
-    resizeNN(newW, newH): _rl.imageResizeNN(self._handle, newW, newH) end
+    blur(blurSize): _rl.imageBlurGaussian(self._handle, blurSize) end
+    resize(w, h): _rl.imageResize(self._handle, w, h) end
+    resizeNN(w, h): _rl.imageResizeNN(self._handle, w, h) end
     mipmaps(): _rl.imageMipmaps(self._handle) end
-    flipVertical(): _rl.imageFlipVertical(self._handle) end
-    flipHorizontal(): _rl.imageFlipHorizontal(self._handle) end
-    rotate(degrees): _rl.imageRotate(self._handle, degrees) end
+    flipV(): _rl.imageFlipVertical(self._handle) end
+    flipH(): _rl.imageFlipHorizontal(self._handle) end
+    rotate(deg): _rl.imageRotate(self._handle, deg) end
     rotateCW(): _rl.imageRotateCW(self._handle) end
     rotateCCW(): _rl.imageRotateCCW(self._handle) end
-    colorTint(c): _rl.imageColorTint(self._handle, col.rawColor(c)) end
-    colorInvert(): _rl.imageColorInvert(self._handle) end
-    colorGrayscale(): _rl.imageColorGrayscale(self._handle) end
-    colorContrast(contrast): _rl.imageColorContrast(self._handle, contrast) end
-    colorBrightness(brightness): _rl.imageColorBrightness(self._handle, brightness) end
-    colorReplace(target, rep): _rl.imageColorReplace(self._handle, col.rawColor(target), col.rawColor(rep)) end
-    getColor(x, y): return _rl.getImageColor(self._handle, x, y) end
+    tint(c): _rl.imageColorTint(self._handle, col.rawColor(c)) end
+    invert(): _rl.imageColorInvert(self._handle) end
+    grayscale(): _rl.imageColorGrayscale(self._handle) end
+    contrast(val): _rl.imageColorContrast(self._handle, val) end
+    brightness(val): _rl.imageColorBrightness(self._handle, val) end
+    replaceColor(oldC, newC): _rl.imageColorReplace(self._handle, col.rawColor(oldC), col.rawColor(newC)) end
+    pixelAt(x, y): return _rl.getImageColor(self._handle, x, y) end
 
-    clearBackground(c): _rl.imageClearBackground(self._handle, col.rawColor(c)) end
+    clear(c): _rl.imageClearBackground(self._handle, col.rawColor(c)) end
     drawPixel(x, y, c): _rl.imageDrawPixel(self._handle, x, y, col.rawColor(c)) end
     drawLine(x1, y1, x2, y2, c): _rl.imageDrawLine(self._handle, x1, y1, x2, y2, col.rawColor(c)) end
-    drawCircle(cx, cy, r, c): _rl.imageDrawCircle(self._handle, cx, cy, r, col.rawColor(c)) end
-    drawRectangle(x, y, w, h, c): _rl.imageDrawRectangle(self._handle, x, y, w, h, col.rawColor(c)) end
+    drawCircle(cx, cy, radius, c): _rl.imageDrawCircle(self._handle, cx, cy, radius, col.rawColor(c)) end
+    drawRect(x, y, w, h, c): _rl.imageDrawRectangle(self._handle, x, y, w, h, col.rawColor(c)) end
     drawImage(src, srcRec, dstRec, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.imageDraw(self._handle, _h(src), rmath.rawArg(srcRec), rmath.rawArg(dstRec), t)
+        _rl.imageDraw(self._handle, _h(src), rmath.rawArg(srcRec), rmath.rawArg(dstRec), col.rawColor(tint))
     end
-    drawText(txt, x, y, size, c): _rl.imageDrawText(self._handle, txt, x, y, size, col.rawColor(c)) end
+    drawText(msg, x, y, size, c): _rl.imageDrawText(self._handle, msg, x, y, size, col.rawColor(c)) end
 
-    exportPng(path): return _rl.exportImage(self._handle, path) end
-    exportCode(path): return _rl.exportImageAsCode(self._handle, path) end
     toTexture(): return new Texture(_rl.loadTextureFromImage(self._handle)) end
     unload(): _rl.unloadImage(self._handle) end
 end
 
 class Texture:
     init(pathOrHandle):
-        if isString(pathOrHandle):
-            self._handle = _rl.loadTexture(nat.resolveAssetPath(pathOrHandle))
-        else:
+        if isHandle(pathOrHandle):
             self._handle = pathOrHandle
+        else:
+            self._handle = _rl.loadTexture(nat.resolveAssetPath(pathOrHandle))
         end
     end
 
+    valid(): return _rl.isTextureValid(self._handle) end
     width(): return _rl.textureWidth(self._handle) end
     height(): return _rl.textureHeight(self._handle) end
-    isValid(): return _rl.isTextureValid(self._handle) end
-    genMipmaps(): _rl.genTextureMipmaps(self._handle) end
-    setFilter(filter): _rl.setTextureFilter(self._handle, filter) end
-    setWrap(wrap): _rl.setTextureWrap(self._handle, wrap) end
-
-    draw(x = 0, y = 0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTexture(self._handle, x, y, t)
-    end
-
-    drawV(pos, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTextureV(self._handle, rmath.rawArg(pos), t)
-    end
-
-    drawEx(pos, rotation = 0.0, scale = 1.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTextureEx(self._handle, rmath.rawArg(pos), rotation, scale, t)
-    end
-
-    drawRec(source, pos, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTextureRec(self._handle, rmath.rawArg(source), rmath.rawArg(pos), t)
-    end
-
-    drawPro(source, dest, origin, rotation = 0.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTexturePro(self._handle, rmath.rawArg(source), rmath.rawArg(dest), rmath.rawArg(origin), rotation, t)
-    end
-
-    drawNPatch(nPatchInfo, dest, origin, rotation = 0.0, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawTextureNPatch(self._handle, rmath.rawArg(nPatchInfo), rmath.rawArg(dest), rmath.rawArg(origin), rotation, t)
-    end
-
+    mipmaps(): _rl.genTextureMipmaps(self._handle) end
+    filter(filterMode): _rl.setTextureFilter(self._handle, filterMode) end
+    wrap(wrapMode): _rl.setTextureWrap(self._handle, wrapMode) end
     toImage(): return new Image(_rl.loadImageFromTexture(self._handle)) end
+
+    draw(x = 0, y = 0, tint = Null, rotation = 0.0, scale = 1.0):
+        let t = col.rawColor(tint)
+        if rotation != 0.0 or scale != 1.0:
+            _rl.drawTextureEx(self._handle, [x, y], rotation, scale, t)
+        else:
+            _rl.drawTexture(self._handle, x, y, t)
+        end
+    end
+
+    drawV(pos, tint = Null): _rl.drawTextureV(self._handle, rmath.rawArg(pos), col.rawColor(tint)) end
+    drawEx(pos, rotation, scale = 1.0, tint = Null): _rl.drawTextureEx(self._handle, rmath.rawArg(pos), rotation, scale, col.rawColor(tint)) end
+    drawRect(source, pos, tint = Null): _rl.drawTextureRec(self._handle, rmath.rawArg(source), rmath.rawArg(pos), col.rawColor(tint)) end
+    drawPro(source, dest, origin, rotation, tint = Null):
+        _rl.drawTexturePro(self._handle, rmath.rawArg(source), rmath.rawArg(dest), rmath.rawArg(origin), rotation, col.rawColor(tint))
+    end
+    drawNPatch(npInfo, dest, origin, rotation, tint = Null):
+        _rl.drawTextureNPatch(self._handle, rmath.rawArg(npInfo), rmath.rawArg(dest), rmath.rawArg(origin), rotation, col.rawColor(tint))
+    end
+
     unload(): _rl.unloadTexture(self._handle) end
 end
 
 class RenderTexture:
-    init(width, height):
-        self._handle = _rl.loadRenderTexture(width, height)
-        self.width = width
-        self.height = height
+    init(w, h):
+        self._handle = _rl.loadRenderTexture(w, h)
+        self._w = w
+        self._h = h
     end
 
-    isValid(): return _rl.isRenderTextureValid(self._handle) end
+    valid(): return _rl.isRenderTextureValid(self._handle) end
     textureId(): return _rl.renderTextureTextureId(self._handle) end
+    width(): return self._w end
+    height(): return self._h end
+    begin(): _rl.beginTexture(self._handle) end
+    endMode(): _rl.endTexture() end
 
-    begin(): _rl.beginTextureMode(self._handle) end
-    endMode(): _rl.endTextureMode() end
+    draw(x = 0, y = 0, tint = Null):
+        _rl.drawRenderTextureRec(self._handle, [0, 0, self._w, -self._h], [x, y], col.rawColor(tint))
+    end
 
-    drawRec(source, pos, tint = Null):
-        let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-        _rl.drawRenderTextureRec(self._handle, rmath.rawArg(source), rmath.rawArg(pos), t)
+    drawRect(source, pos, tint = Null):
+        _rl.drawRenderTextureRec(self._handle, rmath.rawArg(source), rmath.rawArg(pos), col.rawColor(tint))
     end
 
     unload(): _rl.unloadRenderTexture(self._handle) end
 end
 
-# ---- Functional Image & Texture Helpers ----
+# ---- Image & Texture Constructors ----
 
-fn loadImage(path): return new Image(_rl.loadImage(nat.resolveAssetPath(path))) end
-fn loadImageFromTexture(tex): return new Image(_rl.loadImageFromTexture(_h(tex))) end
-fn loadImageFromScreen(): return new Image(_rl.loadImageFromScreen()) end
-fn genImageColor(w, h, c): return new Image(_rl.genImageColor(w, h, col.rawColor(c))) end
-fn genImageGradientLinear(w, h, dir, c1, c2): return new Image(_rl.genImageGradientLinear(w, h, dir, col.rawColor(c1), col.rawColor(c2))) end
-fn genImageGradientRadial(w, h, density, c1, c2): return new Image(_rl.genImageGradientRadial(w, h, density, col.rawColor(c1), col.rawColor(c2))) end
-fn genImageGradientSquare(w, h, density, c1, c2): return new Image(_rl.genImageGradientSquare(w, h, density, col.rawColor(c1), col.rawColor(c2))) end
-fn genImageChecked(w, h, cx, cy, c1, c2): return new Image(_rl.genImageChecked(w, h, cx, cy, col.rawColor(c1), col.rawColor(c2))) end
-fn genImageWhiteNoise(w, h, factor = 0.5): return new Image(_rl.genImageWhiteNoise(w, h, factor)) end
-fn genImagePerlinNoise(w, h, ox = 0, oy = 0, scale = 1.0): return new Image(_rl.genImagePerlinNoise(w, h, ox, oy, scale)) end
-fn genImageCellular(w, h, tileSize = 16): return new Image(_rl.genImageCellular(w, h, tileSize)) end
-fn genImageText(w, h, text): return new Image(_rl.genImageText(w, h, text)) end
-fn imageText(text, fontSize, c): return new Image(_rl.imageText(text, fontSize, col.rawColor(c))) end
-fn imageTextEx(font, text, fontSize, spacing, tint): return new Image(_rl.imageTextEx(_h(font), text, fontSize, spacing, col.rawColor(tint))) end
+fn loadImage(path): return new Image(path) end
+fn imageFromTexture(tex): return new Image(_rl.loadImageFromTexture(_h(tex))) end
+fn imageFromScreen(): return new Image(_rl.loadImageFromScreen()) end
+fn imageColor(w, h, c): return new Image(_rl.genImageColor(w, h, col.rawColor(c))) end
+fn imageGradientLinear(w, h, dir, startC, endC): return new Image(_rl.genImageGradientLinear(w, h, dir, col.rawColor(startC), col.rawColor(endC))) end
+fn imageGradientRadial(w, h, density, inner, outer): return new Image(_rl.genImageGradientRadial(w, h, density, col.rawColor(inner), col.rawColor(outer))) end
+fn imageGradientSquare(w, h, density, inner, outer): return new Image(_rl.genImageGradientSquare(w, h, density, col.rawColor(inner), col.rawColor(outer))) end
+fn imageChecked(w, h, cx, cy, c1, c2): return new Image(_rl.genImageChecked(w, h, cx, cy, col.rawColor(c1), col.rawColor(c2))) end
+fn imageNoise(w, h, factor = 0.5): return new Image(_rl.genImageWhiteNoise(w, h, factor)) end
+fn imagePerlin(w, h, ox = 0, oy = 0, scale = 1.0): return new Image(_rl.genImagePerlinNoise(w, h, ox, oy, scale)) end
+fn imageCellular(w, h, tileSize): return new Image(_rl.genImageCellular(w, h, tileSize)) end
+fn imageText(msg, size = 20, c = Null): return new Image(_rl.genImageText(msg, size, col.rawColor(c))) end
 
 fn loadTexture(path): return new Texture(path) end
-fn loadTextureFromImage(img): return new Texture(_rl.loadTextureFromImage(_h(img))) end
-fn loadTextureCubemap(img, layout = 0): return new Texture(_rl.loadTextureCubemap(_h(img), layout)) end
+fn textureFromImage(img): return new Texture(_rl.loadTextureFromImage(_h(img))) end
+fn loadCubemap(img, layout): return new Texture(_rl.loadTextureCubemap(_h(img), layout)) end
 fn loadRenderTexture(w, h): return new RenderTexture(w, h) end
 
-fn drawTexture(tex, x, y, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTexture(_h(tex), x, y, t)
+fn drawTex(tex, x, y, tint = Null, rotation = 0.0, scale = 1.0):
+    let t = col.rawColor(tint)
+    if rotation != 0.0 or scale != 1.0:
+        _rl.drawTextureEx(_h(tex), [x, y], rotation, scale, t)
+    else:
+        _rl.drawTexture(_h(tex), x, y, t)
+    end
 end
 
-fn drawTextureV(tex, pos, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTextureV(_h(tex), rmath.rawArg(pos), t)
+fn drawTexRec(tex, source, pos, tint = Null):
+    _rl.drawTextureRec(_h(tex), rmath.rawArg(source), rmath.rawArg(pos), col.rawColor(tint))
 end
 
-fn drawTextureEx(tex, pos, rotation = 0.0, scale = 1.0, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTextureEx(_h(tex), rmath.rawArg(pos), rotation, scale, t)
+fn drawTexPro(tex, source, dest, origin, rotation, tint = Null):
+    _rl.drawTexturePro(_h(tex), rmath.rawArg(source), rmath.rawArg(dest), rmath.rawArg(origin), rotation, col.rawColor(tint))
 end
 
-fn drawTextureRec(tex, source, pos, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTextureRec(_h(tex), rmath.rawArg(source), rmath.rawArg(pos), t)
+fn drawTexNPatch(tex, npInfo, dest, origin, rotation, tint = Null):
+    _rl.drawTextureNPatch(_h(tex), rmath.rawArg(npInfo), rmath.rawArg(dest), rmath.rawArg(origin), rotation, col.rawColor(tint))
 end
 
-fn drawTexturePro(tex, source, dest, origin, rotation = 0.0, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTexturePro(_h(tex), rmath.rawArg(source), rmath.rawArg(dest), rmath.rawArg(origin), rotation, t)
-end
-
-fn drawTextureNPatch(tex, nPatchInfo, dest, origin, rotation = 0.0, tint = Null):
-    let t = isNull(tint) ? col.WHITE else col.rawColor(tint)
-    _rl.drawTextureNPatch(_h(tex), rmath.rawArg(nPatchInfo), rmath.rawArg(dest), rmath.rawArg(origin), rotation, t)
-end
+let pixelDataSize = _rl.getPixelDataSize

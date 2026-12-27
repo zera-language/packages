@@ -14,8 +14,8 @@ class CellParticle:
     init(x, y, c):
         self.x = x
         self.y = y
-        self.vx = rl.getRandomValue(-50, 50) / 10.0
-        self.vy = rl.getRandomValue(-50, 50) / 10.0
+        self.vx = rl.rand(-50, 50) / 10.0
+        self.vy = rl.rand(-50, 50) / 10.0
         self.life = 1.0
         self.color = c
     end
@@ -28,18 +28,17 @@ class CellParticle:
 
     draw():
         let alpha = int(self.life * 255.0)
-        rl.drawRectangle(self.x, self.y, 3, 3, [self.color[0], self.color[1], self.color[2], alpha])
+        rl.rect(self.x, self.y, 3, 3, [self.color[0], self.color[1], self.color[2], alpha])
     end
 end
 
 class GameOfLife:
     init(headless = False):
         if headless:
-            rl.setTraceLogLevel(rl.LOG_NONE)
-            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+            rl.setLogLevel(rl.LOG_NONE)
+            rl.setFlags(rl.FLAG_WINDOW_HIDDEN)
         end
-        rl.initWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Conway's Game of Life - Zera + raylib")
-        rl.setTargetFPS(60)
+        rl.open(SCREEN_WIDTH, SCREEN_HEIGHT, "Conway's Game of Life - Zera + raylib", 60)
 
         self.running = False
         self.generation = 0
@@ -161,33 +160,33 @@ class GameOfLife:
     end
 
     handleInput():
-        if rl.isKeyPressed(rl.KEY_SPACE):
+        if rl.keyPressed(rl.KEY_SPACE):
             self.running = !self.running
         end
-        if rl.isKeyPressed(rl.KEY_C):
+        if rl.keyPressed(rl.KEY_C):
             self.clear()
         end
-        if rl.isKeyPressed(rl.KEY_R):
+        if rl.keyPressed(rl.KEY_R):
             self.randomize()
         end
-        if rl.isKeyPressed(rl.KEY_S) and !self.running:
+        if rl.keyPressed(rl.KEY_S) and !self.running:
             self.step()
         end
 
-        if rl.isKeyPressed(rl.KEY_UP) and self.speed < 6:
+        if rl.keyPressed(rl.KEY_UP) and self.speed < 6:
             self.speed += 1
             self.updateSpeedInterval()
         end
-        if rl.isKeyPressed(rl.KEY_DOWN) and self.speed > 1:
+        if rl.keyPressed(rl.KEY_DOWN) and self.speed > 1:
             self.speed -= 1
             self.updateSpeedInterval()
         end
 
-        let mPressedL = rl.isMouseButtonDown(rl.MOUSE_BUTTON_LEFT)
-        let mPressedR = rl.isMouseButtonDown(rl.MOUSE_BUTTON_RIGHT)
+        let mPressedL = rl.mouseDown(rl.MOUSE_BUTTON_LEFT)
+        let mPressedR = rl.mouseDown(rl.MOUSE_BUTTON_RIGHT)
         if mPressedL or mPressedR:
-            let mx = rl.getMouseX()
-            let my = rl.getMouseY()
+            let mx = rl.mouseX()
+            let my = rl.mouseY()
             if mx >= 0 and mx < SCREEN_WIDTH and my >= 0 and my < GRID_AREA_HEIGHT:
                 let col = mx // GRID_SIZE
                 let row = my // GRID_SIZE
@@ -232,69 +231,69 @@ class GameOfLife:
     end
 
     draw():
-        rl.withDrawing(fn():
-            rl.clearBackground([10, 10, 12, 255])
+        rl.begin([10, 10, 12, 255])
 
-            for i in 0..GRID_W:
-                rl.drawLine(i * GRID_SIZE, 0, i * GRID_SIZE, GRID_AREA_HEIGHT, [25, 25, 30, 255])
-            end
-            for j in 0..GRID_H:
-                rl.drawLine(0, j * GRID_SIZE, SCREEN_WIDTH, j * GRID_SIZE, [25, 25, 30, 255])
-            end
+        for i in 0..GRID_W:
+            rl.line(i * GRID_SIZE, 0, i * GRID_SIZE, GRID_AREA_HEIGHT, [25, 25, 30, 255])
+        end
+        for j in 0..GRID_H:
+            rl.line(0, j * GRID_SIZE, SCREEN_WIDTH, j * GRID_SIZE, [25, 25, 30, 255])
+        end
 
-            for col in 0..(GRID_W - 1):
-                for row in 0..(GRID_H - 1):
-                    if self.grid[col][row] == 1:
-                        let cx = col * GRID_SIZE
-                        let cy = row * GRID_SIZE
-                        rl.drawRectangleGradientV(cx + 1, cy + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 255], [0, 120, 240, 255])
-                    end
+        for col in 0..(GRID_W - 1):
+            for row in 0..(GRID_H - 1):
+                if self.grid[col][row] == 1:
+                    let cx = col * GRID_SIZE
+                    let cy = row * GRID_SIZE
+                    rl.rectGradientV(cx + 1, cy + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 255], [0, 120, 240, 255])
                 end
             end
+        end
 
-            let mx = rl.getMouseX()
-            let my = rl.getMouseY()
-            if mx >= 0 and mx < SCREEN_WIDTH and my >= 0 and my < GRID_AREA_HEIGHT:
-                let hCol = mx // GRID_SIZE
-                let hRow = my // GRID_SIZE
-                if hCol >= 0 and hCol < GRID_W and hRow >= 0 and hRow < GRID_H:
-                    if self.grid[hCol][hRow] == 0:
-                        rl.drawRectangle(hCol * GRID_SIZE + 1, hRow * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 80])
-                    end
+        let mx = rl.mouseX()
+        let my = rl.mouseY()
+        if mx >= 0 and mx < SCREEN_WIDTH and my >= 0 and my < GRID_AREA_HEIGHT:
+            let hCol = mx // GRID_SIZE
+            let hRow = my // GRID_SIZE
+            if hCol >= 0 and hCol < GRID_W and hRow >= 0 and hRow < GRID_H:
+                if self.grid[hCol][hRow] == 0:
+                    rl.rect(hCol * GRID_SIZE + 1, hRow * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2, [0, 240, 180, 80])
                 end
             end
+        end
 
-            for p in self.particles:
-                p.draw()
-            end
+        for p in self.particles:
+            p.draw()
+        end
 
-            let barY = GRID_AREA_HEIGHT
-            let barH = SCREEN_HEIGHT - barY
-            rl.drawRectangle(0, barY, SCREEN_WIDTH, barH, [18, 18, 22, 255])
-            rl.drawLineEx(rl.vec2(0, barY), rl.vec2(SCREEN_WIDTH, barY), 2.0, [0, 240, 180, 255])
+        let barY = GRID_AREA_HEIGHT
+        let barH = SCREEN_HEIGHT - barY
+        rl.rect(0, barY, SCREEN_WIDTH, barH, [18, 18, 22, 255])
+        rl.line(0, barY, SCREEN_WIDTH, barY, [0, 240, 180, 255], 2.0)
 
-            rl.drawText("CONWAY'S GAME OF LIFE", 20, barY + 15, 18, rl.GOLD)
-            rl.drawText("Zera Engine + Raylib", 20, barY + 38, 11, rl.GRAY)
+        rl.text("CONWAY'S GAME OF LIFE", 20, barY + 15, 18, rl.GOLD)
+        rl.text("Zera Engine + Raylib", 20, barY + 38, 11, rl.GRAY)
 
-            let stateText = self.running ? "RUNNING" else "PAUSED"
-            let stateColor = self.running ? rl.LIME else rl.ORANGE
-            rl.drawText("State: ${stateText}", 250, barY + 18, 14, stateColor)
-            rl.drawText("Generation: ${self.generation}", 250, barY + 38, 13, rl.RAYWHITE)
-            rl.drawText("Alive: ${self.aliveCount}", 250, barY + 58, 13, rl.RAYWHITE)
+        let stateText = self.running ? "RUNNING" else "PAUSED"
+        let stateColor = self.running ? rl.LIME else rl.ORANGE
+        rl.text("State: ${stateText}", 250, barY + 18, 14, stateColor)
+        rl.text("Generation: ${self.generation}", 250, barY + 38, 13, rl.RAYWHITE)
+        rl.text("Alive: ${self.aliveCount}", 250, barY + 58, 13, rl.RAYWHITE)
 
-            rl.drawText("Speed Level: ${self.speed}/6", 420, barY + 18, 13, rl.SKYBLUE)
-            rl.drawText("Interval: ${self.updateInterval} frames", 420, barY + 38, 12, rl.GRAY)
+        rl.text("Speed Level: ${self.speed}/6", 420, barY + 18, 13, rl.SKYBLUE)
+        rl.text("Interval: ${self.updateInterval} frames", 420, barY + 38, 12, rl.GRAY)
 
-            rl.drawText("[SPACE] Run/Pause  [C] Clear  [R] Random", 570, barY + 15, 11, rl.RAYWHITE)
-            rl.drawText("[S] Step Forward   [UP/DOWN] Speed", 570, barY + 33, 11, rl.RAYWHITE)
-            rl.drawText("[LEFT CLICK] Draw  [RIGHT CLICK] Erase", 570, barY + 51, 11, rl.RAYWHITE)
-        end)
+        rl.text("[SPACE] Run/Pause  [C] Clear  [R] Random", 570, barY + 15, 11, rl.RAYWHITE)
+        rl.text("[S] Step Forward   [UP/DOWN] Speed", 570, barY + 33, 11, rl.RAYWHITE)
+        rl.text("[LEFT CLICK] Draw  [RIGHT CLICK] Erase", 570, barY + 51, 11, rl.RAYWHITE)
+
+        rl.endFrame()
     end
 
     run(maxFrames = 0):
         try:
             let frames = 0
-            while !rl.windowShouldClose():
+            while rl.running():
                 self.handleInput()
                 self.update()
                 self.draw()
@@ -304,7 +303,7 @@ class GameOfLife:
                 end
             end
         finally:
-            rl.closeWindow()
+            rl.close()
         end
     end
 end

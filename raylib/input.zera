@@ -1,78 +1,62 @@
-# packages/raylib/input.zera - Keyboard, Mouse, Gamepad, Touch & Gestures.
+# raylib Input Module (input.zera)
 
 import "./native.zera" as nat
 import "./math.zera" as rmath
 
 let _rl = nat._rl
 
-# Keyboard
-let isKeyPressed       = _rl.isKeyPressed
-let isKeyPressedRepeat = _rl.isKeyPressedRepeat
-let isKeyDown          = _rl.isKeyDown
-let isKeyReleased      = _rl.isKeyReleased
-let isKeyUp            = _rl.isKeyUp
-let getKeyPressed      = _rl.getKeyPressed
-let getCharPressed     = _rl.getCharPressed
-let setExitKey         = _rl.setExitKey
+# ---- Keyboard (Direct C Bindings) ----
+let keyPressed       = _rl.keyPressed
+let keyPressedRepeat = _rl.keyPressedRepeat
+let keyDown          = _rl.keyDown
+let keyReleased      = _rl.keyReleased
+let keyUp            = _rl.keyUp
+let lastKey          = _rl.lastKey
+let lastChar         = _rl.lastChar
+let setExitKey       = _rl.setExitKey
 
-# Gamepad
-let isGamepadAvailable      = _rl.isGamepadAvailable
-let getGamepadName          = _rl.getGamepadName
-let isGamepadButtonPressed  = _rl.isGamepadButtonPressed
-let isGamepadButtonDown     = _rl.isGamepadButtonDown
-let isGamepadButtonReleased = _rl.isGamepadButtonReleased
-let isGamepadButtonUp       = _rl.isGamepadButtonUp
-let getGamepadButtonPressed = _rl.getGamepadButtonPressed
-let getGamepadAxisCount     = _rl.getGamepadAxisCount
-let getGamepadAxisMovement  = _rl.getGamepadAxisMovement
-let setGamepadMappings      = _rl.setGamepadMappings
-let setGamepadVibration     = _rl.setGamepadVibration
+# ---- Gamepad (Direct C Bindings) ----
+let gamepadReady       = _rl.gamepadReady
+let gamepadName        = _rl.gamepadName
+let gamepadPressed     = _rl.gamepadPressed
+let gamepadDown        = _rl.gamepadDown
+let gamepadReleased    = _rl.gamepadReleased
+let gamepadUp          = _rl.gamepadUp
+let gamepadBtnPressed  = _rl.gamepadBtnPressed
+let gamepadAxisCount   = _rl.gamepadAxisCount
+let gamepadAxis        = _rl.gamepadAxis
+let setGamepadMappings = _rl.setGamepadMappings
+let gamepadVibrate     = _rl.gamepadVibrate
 
-# Mouse
-let isMouseButtonPressed  = _rl.isMouseButtonPressed
-let isMouseButtonDown     = _rl.isMouseButtonDown
-let isMouseButtonReleased = _rl.isMouseButtonReleased
-let isMouseButtonUp       = _rl.isMouseButtonUp
-let getMouseX             = _rl.getMouseX
-let getMouseY             = _rl.getMouseY
-let setMousePosition      = _rl.setMousePosition
-let setMouseOffset        = _rl.setMouseOffset
-let setMouseScale         = _rl.setMouseScale
-let getMouseWheelMove     = _rl.getMouseWheelMove
-let setMouseCursor        = _rl.setMouseCursor
+# ---- Mouse (Direct C Bindings + Vec2 Helpers) ----
+let mousePressed   = _rl.mousePressed
+let mouseDown      = _rl.mouseDown
+let mouseReleased  = _rl.mouseReleased
+let mouseUp        = _rl.mouseUp
+let mouseX         = _rl.mouseX
+let mouseY         = _rl.mouseY
+let setMousePos    = _rl.setMousePos
+let setMouseOffset = _rl.setMouseOffset
+let setMouseScale  = _rl.setMouseScale
+let mouseWheel     = _rl.mouseWheel
+let setCursor      = _rl.setCursor
 
-fn getMousePosition():
-    return rmath.wrapVec2(_rl.getMousePosition())
-end
+fn mousePos(): return rmath.wrapVec2(_rl.mousePos()) end
+fn mouseDelta(): return rmath.wrapVec2(_rl.mouseDelta()) end
+fn mouseWheelV(): return rmath.wrapVec2(_rl.mouseWheelV()) end
 
-fn getMouseDelta():
-    return rmath.wrapVec2(_rl.getMouseDelta())
-end
+# ---- Touch & Gestures ----
+let touchX             = _rl.touchX
+let touchY             = _rl.touchY
+let touchId            = _rl.touchId
+let touchCount         = _rl.touchCount
+let setGesturesEnabled = _rl.setGesturesEnabled
+let gestureDetected    = _rl.gestureDetected
+let gesture            = _rl.gesture
+let gestureHold        = _rl.gestureHold
+let gestureDragAngle   = _rl.gestureDragAngle
+let gesturePinchAngle  = _rl.gesturePinchAngle
 
-fn getMouseWheelMoveV():
-    return rmath.wrapVec2(_rl.getMouseWheelMoveV())
-end
-
-# Touch & Gestures
-let getTouchX              = _rl.getTouchX
-let getTouchY              = _rl.getTouchY
-let getTouchPointId        = _rl.getTouchPointId
-let getTouchPointCount     = _rl.getTouchPointCount
-let setGesturesEnabled     = _rl.setGesturesEnabled
-let isGestureDetected      = _rl.isGestureDetected
-let getGestureDetected     = _rl.getGestureDetected
-let getGestureHoldDuration = _rl.getGestureHoldDuration
-let getGestureDragAngle    = _rl.getGestureDragAngle
-let getGesturePinchAngle   = _rl.getGesturePinchAngle
-
-fn getTouchPosition(index = 0):
-    return rmath.wrapVec2(_rl.getTouchPosition(index))
-end
-
-fn getGestureDragVector():
-    return rmath.wrapVec2(_rl.getGestureDragVector())
-end
-
-fn getGesturePinchVector():
-    return rmath.wrapVec2(_rl.getGesturePinchVector())
-end
+fn touchPos(index = 0): return rmath.wrapVec2(_rl.touchPos(index)) end
+fn gestureDrag(): return rmath.wrapVec2(_rl.gestureDrag()) end
+fn gesturePinch(): return rmath.wrapVec2(_rl.gesturePinch()) end

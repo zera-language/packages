@@ -362,11 +362,11 @@ static bool rl_isAudioStreamPlaying(zeraVM* vm, int argc, zeraValue* args, zeraV
 RL_DEFINE_INT1_VOID(rl_setAudioStreamBufferSizeDefault, "setAudioStreamBufferSizeDefault", SetAudioStreamBufferSizeDefault)
 
 static const zeraModuleEntry rl_audioEntries[] = {
-    ZERA_MODULE_FN("initAudioDevice",                  rl_initAudioDevice,                  0),
-    ZERA_MODULE_FN("closeAudioDevice",                 rl_closeAudioDevice,                 0),
-    ZERA_MODULE_FN("isAudioDeviceReady",               rl_isAudioDeviceReady,               0),
-    ZERA_MODULE_FN("setMasterVolume",                  rl_setMasterVolume,                  1),
-    ZERA_MODULE_FN("getMasterVolume",                  rl_getMasterVolume,                  0),
+    ZERA_MODULE_FN("openAudio",                        rl_initAudioDevice,                  0),
+    ZERA_MODULE_FN("closeAudio",                       rl_closeAudioDevice,                 0),
+    ZERA_MODULE_FN("audioReady",                       rl_isAudioDeviceReady,               0),
+    ZERA_MODULE_FN("setVolume",                        rl_setMasterVolume,                  1),
+    ZERA_MODULE_FN("volume",                           rl_getMasterVolume,                  0),
     ZERA_MODULE_FN("loadWave",                         rl_loadWave,                         1),
     ZERA_MODULE_FN("isWaveValid",                      rl_isWaveValid,                      1),
     ZERA_MODULE_FN("unloadWave",                       rl_unloadWave,                       1),

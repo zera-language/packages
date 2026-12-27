@@ -13,7 +13,7 @@
     "directory": "raylib"
   },
   "homepage": "https://zera-language.github.io",
-  "documentation": "https://zera-language.github.io/packages",
+  "documentation": "https://zera-language.github.io/packages/raylib",
   "zera": {
     "version": ">=1.0.0"
   },

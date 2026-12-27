@@ -32,11 +32,10 @@ class TetrisGame:
         self.screenHeight = 450
 
         if headless:
-            rl.setTraceLogLevel(rl.LOG_NONE)
-            rl.setConfigFlags(rl.FLAG_WINDOW_HIDDEN)
+            rl.setLogLevel(rl.LOG_NONE)
+            rl.setFlags(rl.FLAG_WINDOW_HIDDEN)
         end
-        rl.initWindow(self.screenWidth, self.screenHeight, "Classic Tetris - Zera + raylib")
-        rl.setTargetFPS(60)
+        rl.open(self.screenWidth, self.screenHeight, "Classic Tetris - Zera + raylib", 60)
 
         self.gameOver = False
         self.pause = False
@@ -116,7 +115,7 @@ class TetrisGame:
                 self.incomingPiece[i][j] = EMPTY
             end
         end
-        let cells = TETROMINOES[rl.getRandomValue(0, 6)]
+        let cells = TETROMINOES[rl.rand(0, 6)]
         for cell in cells:
             self.incomingPiece[cell[0]][cell[1]] = MOVING
         end
@@ -191,7 +190,7 @@ class TetrisGame:
     resolveLateralMovement():
         let collision = False
 
-        if rl.isKeyDown(rl.KEY_LEFT):
+        if rl.keyDown(rl.KEY_LEFT):
             for j in 0..(GRID_VERTICAL_SIZE - 2):
                 let rj = GRID_VERTICAL_SIZE - 2 - j
                 for i in 1..(GRID_HORIZONTAL_SIZE - 2):
@@ -216,7 +215,7 @@ class TetrisGame:
                 self.piecePositionX -= 1
             end
 
-        elif rl.isKeyDown(rl.KEY_RIGHT):
+        elif rl.keyDown(rl.KEY_RIGHT):
             for j in 0..(GRID_VERTICAL_SIZE - 2):
                 let rj = GRID_VERTICAL_SIZE - 2 - j
                 for i in 1..(GRID_HORIZONTAL_SIZE - 2):
@@ -251,7 +250,7 @@ class TetrisGame:
     end
 
     resolveTurnMovement():
-        if !rl.isKeyDown(rl.KEY_UP):
+        if !rl.keyDown(rl.KEY_UP):
             return False
         end
 
@@ -354,7 +353,7 @@ class TetrisGame:
 
     update():
         if !self.gameOver:
-            if rl.isKeyPressed(rl.KEY_P):
+            if rl.keyPressed(rl.KEY_P):
                 self.pause = !self.pause
             end
 
@@ -369,14 +368,14 @@ class TetrisGame:
                         self.lateralMovementCounter += 1
                         self.turnMovementCounter += 1
 
-                        if rl.isKeyPressed(rl.KEY_LEFT) or rl.isKeyPressed(rl.KEY_RIGHT):
+                        if rl.keyPressed(rl.KEY_LEFT) or rl.keyPressed(rl.KEY_RIGHT):
                             self.lateralMovementCounter = LATERAL_SPEED
                         end
-                        if rl.isKeyPressed(rl.KEY_UP):
+                        if rl.keyPressed(rl.KEY_UP):
                             self.turnMovementCounter = TURNING_SPEED
                         end
 
-                        if rl.isKeyDown(rl.KEY_DOWN) and self.fastFallMovementCounter >= FAST_FALL_AWAIT_COUNTER:
+                        if rl.keyDown(rl.KEY_DOWN) and self.fastFallMovementCounter >= FAST_FALL_AWAIT_COUNTER:
                             self.gravityMovementCounter += self.gravitySpeed
                         end
 
@@ -419,7 +418,7 @@ class TetrisGame:
                 end
             end
         else:
-            if rl.isKeyPressed(rl.KEY_ENTER):
+            if rl.keyPressed(rl.KEY_ENTER):
                 self.reset()
                 self.gameOver = False
             end
@@ -427,82 +426,82 @@ class TetrisGame:
     end
 
     draw():
-        rl.withDrawing(fn():
-            rl.clearBackground([10, 10, 18, 255])
+        rl.begin([10, 10, 18, 255])
 
-            if !self.gameOver:
-                let offsetX = self.screenWidth // 2 - (GRID_HORIZONTAL_SIZE * SQUARE_SIZE // 2) - 50
-                let offsetY = self.screenHeight // 2 - ((GRID_VERTICAL_SIZE - 1) * SQUARE_SIZE // 2) + SQUARE_SIZE * 2 - 50
-                let controllerX = offsetX
+        if !self.gameOver:
+            let offsetX = self.screenWidth // 2 - (GRID_HORIZONTAL_SIZE * SQUARE_SIZE // 2) - 50
+            let offsetY = self.screenHeight // 2 - ((GRID_VERTICAL_SIZE - 1) * SQUARE_SIZE // 2) + SQUARE_SIZE * 2 - 50
+            let controllerX = offsetX
 
-                for j in 0..(GRID_VERTICAL_SIZE - 1):
-                    for i in 0..(GRID_HORIZONTAL_SIZE - 1):
-                        match self.grid[i][j]:
-                            case EMPTY:
-                                rl.drawRectangleLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [22, 22, 38, 255])
-                            case FULL:
-                                rl.drawRectangle(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, rl.BLUE)
-                                rl.drawRectangleLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [0, 80, 180, 255])
-                            case MOVING:
-                                rl.drawRectangle(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, rl.GREEN)
-                                rl.drawRectangleLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [0, 180, 30, 255])
-                            case BLOCK:
-                                rl.drawRectangle(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [35, 35, 50, 255])
-                            case FADING:
-                                rl.drawRectangle(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, self.fadingColor)
-                        end
-                        offsetX += SQUARE_SIZE
+            for j in 0..(GRID_VERTICAL_SIZE - 1):
+                for i in 0..(GRID_HORIZONTAL_SIZE - 1):
+                    match self.grid[i][j]:
+                        case EMPTY:
+                            rl.rectLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [22, 22, 38, 255])
+                        case FULL:
+                            rl.rect(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, rl.BLUE)
+                            rl.rectLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [0, 80, 180, 255])
+                        case MOVING:
+                            rl.rect(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, rl.GREEN)
+                            rl.rectLines(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [0, 180, 30, 255])
+                        case BLOCK:
+                            rl.rect(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, [35, 35, 50, 255])
+                        case FADING:
+                            rl.rect(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE, self.fadingColor)
                     end
-                    offsetX = controllerX
-                    offsetY += SQUARE_SIZE
+                    offsetX += SQUARE_SIZE
                 end
-
-                let previewX = 520
-                let previewY = 120
-                let controllerPreviewX = previewX
-
-                rl.drawRectangle(500, 80, 150, 150, [16, 16, 28, 255])
-                rl.drawRectangleLines(500, 80, 150, 150, [38, 38, 58, 255])
-                rl.drawText("NEXT PIECE:", 512, 95, 14, [255, 255, 255, 180])
-
-                for j in 0..3:
-                    for i in 0..3:
-                        if self.incomingPiece[i][j] == EMPTY:
-                            rl.drawRectangleLines(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [22, 22, 40, 255])
-                        elif self.incomingPiece[i][j] == MOVING:
-                            rl.drawRectangle(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [255, 170, 0, 255])
-                            rl.drawRectangleLines(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [180, 100, 0, 255])
-                        end
-                        previewX += SQUARE_SIZE
-                    end
-                    previewX = controllerPreviewX
-                    previewY += SQUARE_SIZE
-                end
-
-                rl.drawRectangle(500, 250, 150, 100, [16, 16, 28, 255])
-                rl.drawRectangleLines(500, 250, 150, 100, [38, 38, 58, 255])
-                rl.drawText("STATISTICS", 512, 260, 14, [255, 255, 255, 180])
-                rl.drawText("LINES: ${self.lines}", 512, 288, 18, rl.GREEN)
-                rl.drawText("SCORE: ${self.lines * 100}", 512, 316, 13, [0, 228, 240, 255])
-
-                if self.pause:
-                    rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [0, 0, 0, 180])
-                    rl.drawText("GAME PAUSED", self.screenWidth // 2 - 120, self.screenHeight // 2 - 20, 35, rl.WHITE)
-                end
-            else:
-                rl.drawRectangle(0, 0, self.screenWidth, self.screenHeight, [5, 5, 12, 255])
-                rl.drawText("TETRIS MASTER", self.screenWidth // 2 - 170, self.screenHeight // 2 - 70, 45, [255, 170, 0, 255])
-                rl.drawText("GAME OVER", self.screenWidth // 2 - 100, self.screenHeight // 2 + 10, 35, rl.MAROON)
-                rl.drawText("Total Score: ${self.lines * 100}", self.screenWidth // 2 - 70, self.screenHeight // 2 + 65, 20, [255, 255, 255, 200])
-                rl.drawText("Press [ ENTER ] to Play Again", self.screenWidth // 2 - 160, self.screenHeight // 2 + 120, 20, rl.GREEN)
+                offsetX = controllerX
+                offsetY += SQUARE_SIZE
             end
-        end)
+
+            let previewX = 520
+            let previewY = 120
+            let controllerPreviewX = previewX
+
+            rl.rect(500, 80, 150, 150, [16, 16, 28, 255])
+            rl.rectLines(500, 80, 150, 150, [38, 38, 58, 255])
+            rl.text("NEXT PIECE:", 512, 95, 14, [255, 255, 255, 180])
+
+            for j in 0..3:
+                for i in 0..3:
+                    if self.incomingPiece[i][j] == EMPTY:
+                        rl.rectLines(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [22, 22, 40, 255])
+                    elif self.incomingPiece[i][j] == MOVING:
+                        rl.rect(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [255, 170, 0, 255])
+                        rl.rectLines(previewX, previewY, SQUARE_SIZE, SQUARE_SIZE, [180, 100, 0, 255])
+                    end
+                    previewX += SQUARE_SIZE
+                end
+                previewX = controllerPreviewX
+                previewY += SQUARE_SIZE
+            end
+
+            rl.rect(500, 250, 150, 100, [16, 16, 28, 255])
+            rl.rectLines(500, 250, 150, 100, [38, 38, 58, 255])
+            rl.text("STATISTICS", 512, 260, 14, [255, 255, 255, 180])
+            rl.text("LINES: ${self.lines}", 512, 288, 18, rl.GREEN)
+            rl.text("SCORE: ${self.lines * 100}", 512, 316, 13, [0, 228, 240, 255])
+
+            if self.pause:
+                rl.rect(0, 0, self.screenWidth, self.screenHeight, [0, 0, 0, 180])
+                rl.text("GAME PAUSED", self.screenWidth // 2 - 120, self.screenHeight // 2 - 20, 35, rl.WHITE)
+            end
+        else:
+            rl.rect(0, 0, self.screenWidth, self.screenHeight, [5, 5, 12, 255])
+            rl.text("TETRIS MASTER", self.screenWidth // 2 - 170, self.screenHeight // 2 - 70, 45, [255, 170, 0, 255])
+            rl.text("GAME OVER", self.screenWidth // 2 - 100, self.screenHeight // 2 + 10, 35, rl.MAROON)
+            rl.text("Total Score: ${self.lines * 100}", self.screenWidth // 2 - 70, self.screenHeight // 2 + 65, 20, [255, 255, 255, 200])
+            rl.text("Press [ ENTER ] to Play Again", self.screenWidth // 2 - 160, self.screenHeight // 2 + 120, 20, rl.GREEN)
+        end
+
+        rl.endFrame()
     end
 
     run(maxFrames = 0):
         try:
             let frames = 0
-            while !rl.windowShouldClose():
+            while rl.running():
                 self.update()
                 self.draw()
                 frames += 1
@@ -511,7 +510,7 @@ class TetrisGame:
                 end
             end
         finally:
-            rl.closeWindow()
+            rl.close()
         end
     end
 end
