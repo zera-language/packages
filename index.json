@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "repository": "https://github.com/zera-language/packages",
-  "generatedAt": "2026-12-27T16:01:59.782Z",
+  "generatedAt": "2026-12-27T16:35:28.906Z",
   "packages": {
     "raylib": {
       "name": "raylib",
