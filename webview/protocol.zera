@@ -1,0 +1,24 @@
+# Custom protocol scheme registration helper.
+
+let _protocols = {}
+
+fn registerProtocol(scheme, handler):
+    if !isString(scheme) or scheme == "":
+        throw new ValueError("Protocol scheme must be a non-empty string.")
+    end
+    if !isCallable(handler):
+        throw new TypeError("Protocol handler must be callable.")
+    end
+    _protocols[str(scheme)] = handler
+end
+
+fn unregisterProtocol(scheme):
+    let key = str(scheme)
+    if _protocols.has(key):
+        _protocols.pop(key)
+    end
+end
+
+fn registeredProtocols():
+    return _protocols.keys()
+end

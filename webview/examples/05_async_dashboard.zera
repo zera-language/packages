@@ -1,0 +1,43 @@
+import asyncio
+import datetime
+import webview
+
+let app = webview.createWindow({
+    "title": "Async Live Dashboard",
+    "width": 700,
+    "height": 440,
+    "darkMode": True
+})
+
+let win = app.window
+
+async fn pushClockTicks():
+    while !win.isClosed():
+        let nowText = datetime.format(datetime.now(), "%Y-%m-%d %H:%M:%S")
+        win.emit("clock", { "time": nowText })
+        await asyncio.sleep(500)
+    end
+end
+
+async fn main():
+    app.onReady(fn():
+        win.setHtml(`
+            <html>
+              <body style="font-family:monospace;padding:32px;background:#09090b;color:#fafafa">
+                <h2>Async Zera + WebView</h2>
+                <p>Live backend clock: <strong id="clock">--:--:--</strong></p>
+                <script>
+                  zera.on("clock", function(payload) {
+                    document.getElementById("clock").textContent = payload.time;
+                  });
+                </script>
+              </body>
+            </html>
+        `)
+        asyncio.spawn(pushClockTicks)
+    end)
+
+    await app.runAsync()
+end
+
+asyncio.run(main)

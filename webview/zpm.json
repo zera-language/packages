@@ -1,0 +1,31 @@
+{
+  "name": "webview",
+  "version": "1.0.0",
+  "type": "native",
+  "description": "Comprehensive cross-platform desktop WebView framework for Zera (Windows WebView2, Linux WebKitGTK, macOS WebKit) with bidirectional JS bridge, dialogs, menus, system tray, and async Event Loop integration.",
+  "author": {
+    "name": "Harizi Riyadh",
+    "email": "hariziriyadh@gmail.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zera-language/packages.git",
+    "directory": "webview"
+  },
+  "homepage": "https://zera-language.github.io",
+  "documentation": "https://zera-language.github.io/packages/webview",
+  "zera": {
+    "version": ">=1.0.0"
+  },
+  "build": {
+    "command": "make",
+    "clean": "make clean",
+    "output": {
+      "windows": "_webview.dll",
+      "linux": "_webview.so",
+      "macos": "_webview.dylib"
+    }
+  },
+  "dependencies": {}
+}

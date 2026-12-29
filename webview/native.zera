@@ -1,0 +1,57 @@
+# Shared handle to the native WebView C plugin (_webview.dll / .so / .dylib)
+# plus path helpers relative to active caller scripts or the package directory.
+
+import "./_webview" as _wv
+import lang
+import path
+import fs
+
+# Resolves a relative file path against active caller script directories or cwd.
+fn resolveAssetPath(filePath):
+    if isNull(filePath) or !isString(filePath) or filePath == "":
+        return filePath
+    end
+    if path.isAbs(filePath) or fs.exists(filePath):
+        return filePath
+    end
+    let files = lang.callStackFiles()
+    for f in files:
+        if f != "":
+            let candidate = path.join(path.dirName(f), filePath)
+            if fs.exists(candidate):
+                return candidate
+            end
+        end
+    end
+    return filePath
+end
+
+# Returns the directory of the first caller script (falls back to ".").
+fn callerScriptDir():
+    let files = lang.callStackFiles()
+    for f in files:
+        if f != "" and !str(f).endsWith("window.zera") and !str(f).endsWith("app.zera") and !str(f).endsWith("init.zera"):
+            return path.dirName(f)
+        end
+    end
+    return "."
+end
+
+# Reads a packaged JS asset inside `<webview>/assets/<name>`.
+fn readPackageAsset(name):
+    let files = lang.callStackFiles()
+    for f in files:
+        if f != "":
+            let pkgDir = path.dirName(f)
+            let candidate = path.join(pkgDir, "assets", name)
+            if fs.exists(candidate):
+                return fs.read(candidate)
+            end
+        end
+    end
+    let localCandidate = path.join("assets", name)
+    if fs.exists(localCandidate):
+        return fs.read(localCandidate)
+    end
+    throw new ValueError("WebView asset not found: " + str(name))
+end

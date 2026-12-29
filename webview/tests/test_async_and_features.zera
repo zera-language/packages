@@ -1,0 +1,50 @@
+import assert
+import asyncio
+import "../init.zera" as webview
+
+let app = webview.createWindow({
+    "title": "Async & Features Test",
+    "width": 520,
+    "height": 360,
+    "darkMode": True
+})
+
+let win = app.window
+win.setBackgroundColor(15, 23, 42, 255)
+win.setOpacity(0.98)
+win.setAlwaysOnTop(False)
+win.setContextMenuEnabled(True)
+
+let avail = win.availableScreenSize()
+assert.isTrue(avail["width"] > 0 and avail["height"] > 0, "available screen size positive")
+
+let globalBindResult = 0
+win.expose("addNumbers", fn(args):
+    let total = args[0] + args[1]
+    globalBindResult = total
+    return total
+end)
+
+let jsHooked = False
+win.bridge.on("asyncDone", fn(val):
+    jsHooked = (val == 42)
+    app.quit()
+end)
+
+async fn backgroundTicker():
+    await asyncio.sleep(50)
+    win.eval("window.addNumbers(19, 23).then(function(sum){ if (sum === 42) window.zera.emit('asyncDone', sum); });")
+end
+
+async fn main():
+    app.onReady(fn():
+        win.setHtml("<html><body><h2>Async WebView Test</h2></body></html>")
+        asyncio.spawn(backgroundTicker)
+    end)
+    await app.runAsync()
+end
+
+asyncio.run(main)
+assert.equal(globalBindResult, 42, "exposed global function addNumbers returned 42")
+assert.isTrue(jsHooked, "async ticker + bridge completed cleanly")
+print("webview async & features test OK")

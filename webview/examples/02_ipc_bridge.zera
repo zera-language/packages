@@ -1,0 +1,40 @@
+import webview
+
+let app = webview.createWindow({
+    "title": "Zera IPC Bridge Demo",
+    "width": 720,
+    "height": 500,
+    "darkMode": True
+})
+
+let win = app.window
+
+win.bridge.expose("greet", fn(name):
+    return "Hello ${name} from Zera v${webview.version()}!"
+end)
+
+win.bridge.on("closeApp", fn(_):
+    app.quit()
+end)
+
+app.onReady(fn():
+    win.setHtml(`
+        <html>
+          <body style="font-family:sans-serif;padding:32px;background:#111827;color:#f3f4f6">
+            <h2>Bidirectional Bridge Demo</h2>
+            <input id="name" value="Riyadh" style="padding:8px;border-radius:6px;border:1px solid #374151;background:#1f2937;color:#fff" />
+            <button onclick="askZera()" style="padding:8px 14px;margin-left:8px">Call Zera</button>
+            <button onclick="zera.emit('closeApp')" style="padding:8px 14px;margin-left:8px">Quit</button>
+            <p id="reply" style="margin-top:20px;color:#38bdf8"></p>
+            <script>
+              async function askZera() {
+                const name = document.getElementById("name").value;
+                document.getElementById("reply").textContent = await zera.call("greet", name);
+              }
+            </script>
+          </body>
+        </html>
+    `)
+end)
+
+app.run()

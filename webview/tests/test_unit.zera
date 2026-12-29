@@ -1,0 +1,53 @@
+import assert
+import "../init.zera" as webview
+
+# 1. Version & public API exports
+assert.equal(webview.version(), "1.0.0", "version()")
+assert.equal(webview.VERSION, "1.0.0", "VERSION constant")
+assert.isTrue(isClass(webview.App), "App class exported")
+assert.isTrue(isClass(webview.Window), "Window class exported")
+assert.isTrue(isClass(webview.Bridge), "Bridge class exported")
+assert.isTrue(isClass(webview.Menu), "Menu class exported")
+assert.isTrue(isClass(webview.Tray), "Tray class exported")
+assert.isTrue(isClass(webview.Notification), "Notification class exported")
+assert.isTrue(isCallable(webview.createWindow), "createWindow exported")
+assert.isTrue(isCallable(webview.createMenu), "createMenu exported")
+assert.isTrue(isCallable(webview.createTray), "createTray exported")
+assert.isTrue(isCallable(webview.showMessageBox), "showMessageBox exported")
+assert.isTrue(isCallable(webview.showOpenFileDialog), "showOpenFileDialog exported")
+assert.isTrue(isCallable(webview.showSaveFileDialog), "showSaveFileDialog exported")
+assert.isTrue(isCallable(webview.showOpenFolderDialog), "showOpenFolderDialog exported")
+assert.isTrue(isCallable(webview.showColorPicker), "showColorPicker exported")
+
+# 2. Protocol registration helpers
+webview.registerProtocol("zera", fn(url): return url end)
+assert.isTrue(webview.registeredProtocols().contains("zera"), "protocol registered")
+webview.unregisterProtocol("zera")
+assert.isFalse(webview.registeredProtocols().contains("zera"), "protocol unregistered")
+
+# 3. Native Menu handle construction & cleanup
+let m = webview.createMenu("Context")
+assert.isTrue(m.isValid(), "menu handle valid")
+m.addItem("Open", fn(): end)
+m.addSeparator()
+let sub = m.addSubmenu("More")
+assert.isTrue(sub.isValid(), "submenu handle valid")
+sub.addItem("About", fn(): end)
+m.destroy()
+assert.isFalse(m.isValid(), "menu handle invalidated after destroy")
+
+# 4. Notification construction & log level validation
+let n = new webview.Notification("Title", "Body", { "sound": False, "timeout": 2 })
+assert.equal(n.title, "Title", "notification title")
+assert.equal(n.message, "Body", "notification message")
+webview.setLogLevel("warn")
+
+let caught = False
+try:
+    webview.setLogLevel("invalid_level")
+catch e of ValueError:
+    caught = True
+end
+assert.isTrue(caught, "invalid log level throws ValueError")
+
+print("webview unit tests OK")

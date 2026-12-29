@@ -1,0 +1,38 @@
+import webview
+
+let app = webview.createWindow({
+    "title": "Main Window & Context Menu",
+    "width": 720,
+    "height": 480
+})
+
+let win = app.window
+let menu = webview.createMenu("Actions")
+menu.addItem("Show Info Box", fn():
+    webview.showMessageBox({
+        "type": "info",
+        "title": "Zera WebView",
+        "message": "Triggered from native context menu!"
+    })
+end)
+menu.addSeparator()
+menu.addItem("Quit", fn(): app.quit() end)
+
+win.bridge.on("openMenu", fn(_):
+    win.popupMenu(menu)
+end)
+
+app.onReady(fn():
+    win.setContextMenuEnabled(False)
+    win.setHtml(`
+        <html>
+          <body oncontextmenu="event.preventDefault(); zera.emit('openMenu')"
+                style="font-family:sans-serif;padding:32px;background:#18181b;color:#f4f4f5">
+            <h2>Right-Click Anywhere</h2>
+            <p>A native OS context menu will appear at the cursor.</p>
+          </body>
+        </html>
+    `)
+end)
+
+app.run()

@@ -1,0 +1,56 @@
+# Native OS context & tray menus wrapper.
+
+import "./native.zera" as nat
+
+let _wv = nat._wv
+
+class Menu:
+    init(titleOrHandle = ""):
+        if isHandle(titleOrHandle):
+            self._handle = titleOrHandle
+        else:
+            self._handle = _wv.menuCreate(str(titleOrHandle))
+        end
+    end
+
+    isValid():
+        return !isNull(self._handle)
+    end
+
+    addItem(label, callback = Null):
+        if isNull(self._handle): return -1 end
+        return _wv.menuAddItem(self._handle, str(label), callback)
+    end
+
+    addSeparator():
+        if isNull(self._handle): return end
+        _wv.menuAddSeparator(self._handle)
+    end
+
+    addSubmenu(label):
+        if isNull(self._handle): return Null end
+        let subHandle = _wv.menuCreateSubmenu(self._handle, str(label))
+        return new Menu(subHandle)
+    end
+
+    setCallback(index, callback):
+        if isNull(self._handle): return end
+        _wv.menuSetCallback(self._handle, index, callback)
+    end
+
+    popup(win):
+        if isNull(self._handle): return end
+        let winHandle = isInstance(win) ? win._handle else win
+        _wv.menuPopup(winHandle, self._handle)
+    end
+
+    destroy():
+        if isNull(self._handle): return end
+        _wv.menuDestroy(self._handle)
+        self._handle = Null
+    end
+end
+
+fn createMenu(title = ""):
+    return new Menu(title)
+end

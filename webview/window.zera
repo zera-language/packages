@@ -1,0 +1,487 @@
+# Native desktop WebView window controller.
+
+import fs
+import path
+import "./native.zera" as nat
+import "./utils.zera" as utils
+
+let _wv = nat._wv
+
+class Window:
+    init(app, options = {}):
+        self.app = app
+        self._options = options
+        self._debug = bool(utils.getOpt(options, "debug", False))
+
+        let title     = str(utils.getOpt(options, "title", "Zera App"))
+        let width     = utils.getOpt(options, "width", 1024)
+        let height    = utils.getOpt(options, "height", 768)
+        let x         = utils.getOpt(options, "x", -1)
+        let y         = utils.getOpt(options, "y", -1)
+        let frameless = bool(utils.getOpt(options, "frameless", False))
+        let resizable = bool(utils.getOpt(options, "resizable", True))
+        let minWidth  = utils.getOpt(options, "minWidth", 400)
+        let minHeight = utils.getOpt(options, "minHeight", 300)
+        let maxWidth  = utils.getOpt(options, "maxWidth", 0)
+        let maxHeight = utils.getOpt(options, "maxHeight", 0)
+        let vhDir     = str(utils.getOpt(options, "virtualHostDir", ""))
+
+        utils.sysLog("Window", "Creating native window: '${title}' (${width}x${height})")
+        self._handle = _wv.windowCreate(
+            title, width, height, x, y,
+            frameless, resizable,
+            minWidth, minHeight, maxWidth, maxHeight,
+            self._debug
+        )
+
+        self.bridge = Null
+        self._alwaysOnTop = False
+        self._loaded = False
+        self._closed = False
+
+        self._onClose = Null
+        self._onMove = Null
+        self._onResize = Null
+        self._onFocus = Null
+        self._onBlur = Null
+        self._onMaximize = Null
+        self._onMinimize = Null
+        self._onRestore = Null
+        self._onNavigate = Null
+        self._onTitleChange = Null
+        self._onLoad = Null
+
+        # Map a local virtual host folder using `.localhost` (RFC 6761) so local assets load cleanly.
+        let resolvedDir = (vhDir != "") ? nat.resolveAssetPath(vhDir) else nat.callerScriptDir()
+        self._virtualHostName = "zera.localhost"
+        self._virtualHostDir = resolvedDir
+        self._virtualHostMapped = False
+        try:
+            self._virtualHostMapped = _wv.windowSetVirtualHostMapping(
+                self._handle, self._virtualHostName, resolvedDir
+            )
+        catch err:
+            utils.sysLog("Window", "Virtual host mapping skipped: ${err}", "debug")
+        end
+
+        if bool(utils.getOpt(options, "darkMode", False)):
+            self.setDarkTitleBar(True)
+        end
+
+        let selfRef = self
+        _wv.windowSetCloseCallback(self._handle, fn():
+            let shouldClose = True
+            try:
+                if !isNull(selfRef._onClose):
+                    let res = selfRef._onClose()
+                    if res == False:
+                        shouldClose = False
+                    end
+                end
+            catch err:
+                utils.sysLog("Window", "Error in onClose callback: ${err}", "error")
+            end
+            if shouldClose:
+                selfRef.close()
+            end
+        end)
+    end
+
+    isValid(): return !self._closed and !isNull(self._handle) end
+    isClosed(): return self._closed or isNull(self._handle) end
+
+    close():
+        if self.isClosed(): return end
+        let h = self._handle
+        self._handle = Null
+        self._closed = True
+        _wv.windowSetCloseCallback(h, Null)
+        _wv.windowDestroy(h)
+        if !isNull(self.app) and isFunction(self.app._onWindowClosed):
+            self.app._onWindowClosed(self)
+        end
+    end
+
+    # ---- Geometry & Window State ----
+
+    setTitle(t):
+        if self.isClosed(): return end
+        _wv.windowSetTitle(self._handle, str(t))
+    end
+
+    title():
+        if self.isClosed(): return "" end
+        return _wv.windowGetTitle(self._handle)
+    end
+
+    setSize(width, height):
+        if self.isClosed(): return end
+        _wv.windowSetSize(self._handle, width, height)
+    end
+
+    size():
+        if self.isClosed(): return { "width": 0, "height": 0 } end
+        let s = _wv.windowGetSize(self._handle)
+        return { "width": s[0], "height": s[1] }
+    end
+
+    setPosition(x, y):
+        if self.isClosed(): return end
+        _wv.windowSetPosition(self._handle, x, y)
+    end
+
+    position():
+        if self.isClosed(): return { "x": 0, "y": 0 } end
+        let p = _wv.windowGetPosition(self._handle)
+        return { "x": p[0], "y": p[1] }
+    end
+
+    center():
+        if self.isClosed(): return end
+        _wv.windowCenter(self._handle)
+    end
+
+    minimize():
+        if self.isClosed(): return end
+        _wv.windowMinimize(self._handle)
+    end
+
+    maximize():
+        if self.isClosed(): return end
+        _wv.windowMaximize(self._handle)
+    end
+
+    restore():
+        if self.isClosed(): return end
+        _wv.windowRestore(self._handle)
+    end
+
+    show():
+        if self.isClosed(): return end
+        _wv.windowShow(self._handle)
+    end
+
+    hide():
+        if self.isClosed(): return end
+        _wv.windowHide(self._handle)
+    end
+
+    focus():
+        if self.isClosed(): return end
+        _wv.windowFocus(self._handle)
+    end
+
+    isMaximized(): return self.isClosed() ? False else _wv.windowIsMaximized(self._handle) end
+    isMinimized(): return self.isClosed() ? False else _wv.windowIsMinimized(self._handle) end
+    isVisible():   return self.isClosed() ? False else _wv.windowIsVisible(self._handle) end
+    isFocused():   return self.isClosed() ? False else _wv.windowIsFocused(self._handle) end
+    isFullscreen():return self.isClosed() ? False else _wv.windowIsFullscreen(self._handle) end
+    isAlwaysOnTop(): return self._alwaysOnTop end
+    isLoaded():    return self._loaded end
+
+    # ---- Appearance & Native Chrome ----
+
+    setResizable(enabled):
+        if self.isClosed(): return end
+        _wv.windowSetResizable(self._handle, bool(enabled))
+    end
+
+    setMinSize(width, height):
+        if self.isClosed(): return end
+        _wv.windowSetMinSize(self._handle, width, height)
+    end
+
+    setMaxSize(width, height):
+        if self.isClosed(): return end
+        _wv.windowSetMaxSize(self._handle, width, height)
+    end
+
+    setFullscreen(enabled):
+        if self.isClosed(): return end
+        _wv.windowSetFullscreen(self._handle, bool(enabled))
+    end
+
+    setAlwaysOnTop(enabled):
+        if self.isClosed(): return end
+        self._alwaysOnTop = bool(enabled)
+        _wv.windowSetAlwaysOnTop(self._handle, self._alwaysOnTop)
+    end
+
+    setOpacity(alpha):
+        if self.isClosed(): return end
+        _wv.windowSetOpacity(self._handle, alpha)
+    end
+
+    setBackgroundColor(r, g, b, a = 255):
+        if self.isClosed(): return end
+        _wv.windowSetBackgroundColor(self._handle, r, g, b, a)
+    end
+
+    setDarkTitleBar(enabled):
+        if self.isClosed(): return end
+        _wv.windowSetDarkMode(self._handle, bool(enabled))
+    end
+
+    setIcon(iconPath):
+        if self.isClosed(): return end
+        _wv.windowSetIcon(self._handle, nat.resolveAssetPath(str(iconPath)))
+    end
+
+    startDragging():
+        if self.isClosed(): return end
+        _wv.windowStartDragging(self._handle)
+    end
+
+    flash(enabled = True):
+        if self.isClosed(): return end
+        _wv.windowFlash(self._handle, bool(enabled))
+    end
+
+    screenSize():
+        let s = _wv.windowGetScreenSize()
+        return { "width": s[0], "height": s[1] }
+    end
+
+    availableScreenSize():
+        let s = _wv.windowGetAvailableSize()
+        return { "width": s[0], "height": s[1] }
+    end
+
+    # ---- Navigation, Content & JS ----
+
+    setVirtualHost(hostName, folderPath):
+        if self.isClosed(): return False end
+        let resolved = nat.resolveAssetPath(str(folderPath))
+        let ok = _wv.windowSetVirtualHostMapping(self._handle, str(hostName), resolved)
+        if ok:
+            self._virtualHostName = str(hostName)
+            self._virtualHostDir = resolved
+            self._virtualHostMapped = True
+        end
+        return ok
+    end
+
+    navigate(url):
+        if self.isClosed(): return end
+        let target = str(url)
+        let lower = target.lower()
+        let isRemote = lower.startsWith("http://") or lower.startsWith("https://") or
+                       lower.startsWith("file://") or lower.startsWith("data:") or
+                       lower.startsWith("about:")
+        if !isRemote:
+            let resolved = nat.resolveAssetPath(target)
+            if self._virtualHostMapped and fs.exists(resolved):
+                let normBase = path.normalize(self._virtualHostDir).replace("\\", "/")
+                let normFile = path.normalize(path.resolve(resolved)).replace("\\", "/")
+                if normFile.lower().startsWith(normBase.lower()):
+                    let rel = normFile.slice(len(normBase), len(normFile)).lStrip("/")
+                    target = "http://${self._virtualHostName}/${rel}"
+                else:
+                    target = "file:///" + normFile.lStrip("/")
+                end
+            else:
+                target = "file:///" + path.normalize(path.resolve(resolved)).replace("\\", "/").lStrip("/")
+            end
+        end
+        self._loaded = False
+        _wv.windowNavigate(self._handle, target)
+    end
+
+    setHtml(html):
+        if self.isClosed(): return end
+        self._loaded = False
+        _wv.windowSetHtml(self._handle, str(html))
+    end
+
+    eval(jsCode):
+        if self.isClosed(): return end
+        _wv.windowEval(self._handle, str(jsCode))
+    end
+
+    initScript(jsCode):
+        if self.isClosed(): return end
+        _wv.windowInit(self._handle, str(jsCode))
+    end
+
+    reload():
+        if self.isClosed(): return end
+        _wv.windowReload(self._handle)
+    end
+
+    goBack():
+        if self.isClosed(): return end
+        _wv.windowGoBack(self._handle)
+    end
+
+    goForward():
+        if self.isClosed(): return end
+        _wv.windowGoForward(self._handle)
+    end
+
+    canGoBack():    return self.isClosed() ? False else _wv.windowCanGoBack(self._handle) end
+    canGoForward(): return self.isClosed() ? False else _wv.windowCanGoForward(self._handle) end
+
+    setZoom(level):
+        if self.isClosed(): return end
+        _wv.windowSetZoomLevel(self._handle, level)
+    end
+
+    zoom():
+        if self.isClosed(): return 1.0 end
+        return _wv.windowGetZoomLevel(self._handle)
+    end
+
+    openDevTools():
+        if self.isClosed(): return end
+        _wv.windowOpenDevTools(self._handle)
+    end
+
+    url():
+        if self.isClosed(): return "" end
+        return _wv.windowGetUrl(self._handle)
+    end
+
+    setContextMenuEnabled(enabled):
+        if self.isClosed(): return end
+        _wv.windowSetContextMenu(self._handle, bool(enabled))
+    end
+
+    popupMenu(menu):
+        if self.isClosed(): return end
+        let menuHandle = isInstance(menu) ? menu._handle else menu
+        _wv.menuPopup(self._handle, menuHandle)
+    end
+
+    setUserAgent(ua):
+        if self.isClosed(): return end
+        _wv.windowSetUserAgent(self._handle, str(ua))
+    end
+
+    clearCache():
+        if self.isClosed(): return end
+        _wv.windowClearCache(self._handle)
+    end
+
+    clearCookies():
+        if self.isClosed(): return end
+        _wv.windowClearCookies(self._handle)
+    end
+
+    print():
+        if self.isClosed(): return end
+        _wv.windowPrint(self._handle)
+    end
+
+    # ---- IPC Shorthands ----
+
+    expose(name, handler):
+        if isNull(self.bridge):
+            throw new RuntimeError("Window has no attached IPC Bridge.")
+        end
+        self.bridge.expose(name, handler)
+    end
+
+    emit(channel, data = Null):
+        if isNull(self.bridge):
+            throw new RuntimeError("Window has no attached IPC Bridge.")
+        end
+        self.bridge.emit(channel, data)
+    end
+
+    # ---- Event Subscriptions ----
+
+    onClose(callback):
+        self._onClose = callback
+    end
+
+    onMove(callback):
+        if self.isClosed(): return end
+        self._onMove = callback
+        let selfRef = self
+        _wv.windowSetMoveCallback(self._handle, fn(x, y):
+            if !isNull(selfRef._onMove): selfRef._onMove(x, y) end
+        end)
+    end
+
+    onResize(callback):
+        if self.isClosed(): return end
+        self._onResize = callback
+        let selfRef = self
+        _wv.windowSetResizeCallback(self._handle, fn(w, h):
+            if !isNull(selfRef._onResize): selfRef._onResize(w, h) end
+        end)
+    end
+
+    onFocus(callback):
+        if self.isClosed(): return end
+        self._onFocus = callback
+        let selfRef = self
+        _wv.windowSetFocusCallback(self._handle, fn():
+            if !isNull(selfRef._onFocus): selfRef._onFocus() end
+        end)
+    end
+
+    onBlur(callback):
+        if self.isClosed(): return end
+        self._onBlur = callback
+        let selfRef = self
+        _wv.windowSetBlurCallback(self._handle, fn():
+            if !isNull(selfRef._onBlur): selfRef._onBlur() end
+        end)
+    end
+
+    onMaximize(callback):
+        if self.isClosed(): return end
+        self._onMaximize = callback
+        let selfRef = self
+        _wv.windowSetMaximizeCallback(self._handle, fn():
+            if !isNull(selfRef._onMaximize): selfRef._onMaximize() end
+        end)
+    end
+
+    onMinimize(callback):
+        if self.isClosed(): return end
+        self._onMinimize = callback
+        let selfRef = self
+        _wv.windowSetMinimizeCallback(self._handle, fn():
+            if !isNull(selfRef._onMinimize): selfRef._onMinimize() end
+        end)
+    end
+
+    onRestore(callback):
+        if self.isClosed(): return end
+        self._onRestore = callback
+        let selfRef = self
+        _wv.windowSetRestoreCallback(self._handle, fn():
+            if !isNull(selfRef._onRestore): selfRef._onRestore() end
+        end)
+    end
+
+    onNavigate(callback):
+        if self.isClosed(): return end
+        self._onNavigate = callback
+        let selfRef = self
+        _wv.windowSetNavigateCallback(self._handle, fn(u):
+            if !isNull(selfRef._onNavigate): selfRef._onNavigate(u) end
+        end)
+    end
+
+    onTitleChange(callback):
+        if self.isClosed(): return end
+        self._onTitleChange = callback
+        let selfRef = self
+        _wv.windowSetTitleCallback(self._handle, fn(t):
+            if !isNull(selfRef._onTitleChange): selfRef._onTitleChange(t) end
+        end)
+    end
+
+    onLoad(callback):
+        if self.isClosed(): return end
+        self._onLoad = callback
+        let selfRef = self
+        _wv.windowSetLoadCallback(self._handle, fn(u):
+            selfRef._loaded = True
+            if !isNull(selfRef._onLoad): selfRef._onLoad(u) end
+        end)
+    end
+end

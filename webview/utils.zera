@@ -1,0 +1,58 @@
+# Logging & configuration helpers for Zera WebView.
+
+import fs
+import datetime
+
+let _LOG_LEVELS = {
+    "debug": 0,
+    "info":  1,
+    "warn":  2,
+    "error": 3,
+    "silent": 4
+}
+
+let _logState = {
+    "level":  2,
+    "colors": True,
+    "file":   Null
+}
+
+fn setLogLevel(level):
+    let k = str(level).lower()
+    if !_LOG_LEVELS.has(k):
+        throw new ValueError("Invalid log level: " + str(level))
+    end
+    _logState["level"] = _LOG_LEVELS[k]
+end
+
+fn setLogColors(enabled):
+    _logState["colors"] = bool(enabled)
+end
+
+fn setLogFile(filePath):
+    _logState["file"] = isNull(filePath) ? Null else str(filePath)
+end
+
+fn sysLog(component, message, level = "info"):
+    let k = str(level).lower()
+    let lvlNum = _LOG_LEVELS.has(k) ? _LOG_LEVELS[k] else 1
+    if lvlNum < _logState["level"]:
+        return
+    end
+    let ts = datetime.format(datetime.now(), "%H:%M:%S")
+    let line = "[${ts}] [${k.upper()}] [${component}] ${message}"
+    print(line)
+    if !isNull(_logState["file"]):
+        try:
+            fs.append(_logState["file"], line + "\n")
+        catch _:
+        end
+    end
+end
+
+fn getOpt(opts, key, fallback):
+    if isMap(opts) and opts.has(key) and !isNull(opts[key]):
+        return opts[key]
+    end
+    return fallback
+end
