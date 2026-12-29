@@ -1,7 +1,7 @@
 # [ Arkanoid Master Edition ] - Zera + raylib 5.5
 import raylib as rl
 import math
-import sys
+import lang
 
 const PLAYER_MAX_LIFE = 5
 const LINES_OF_BRICKS = 5
@@ -280,6 +280,6 @@ class ArkanoidGame:
     end
 end
 
-let isTest = "--test" in sys.argv()
+let isTest = "--test" in lang.argv()
 let game = new ArkanoidGame(isTest)
 game.run(isTest ? 5 else 0)

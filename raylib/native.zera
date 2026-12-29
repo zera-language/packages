@@ -1,6 +1,6 @@
 # Internal shared handle to the native raylib C plugin (resolves .dll/.so/.dylib automatically).
 import "./_raylib" as _rl
-import sys
+import lang
 import path
 import fs
 
@@ -13,7 +13,7 @@ fn resolveAssetPath(filePath):
     if path.isAbs(filePath) or fs.exists(filePath):
         return filePath
     end
-    let files = sys.callStackFiles()
+    let files = lang.callStackFiles()
     for f in files:
         if f != "":
             let candidate = path.join(path.dirName(f), filePath)

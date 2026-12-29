@@ -1,7 +1,7 @@
 # [ Conway's Game of Life ] - Zera + raylib 5.5
 import raylib as rl
 import random
-import sys
+import lang
 
 const SCREEN_WIDTH     = 800
 const SCREEN_HEIGHT    = 580
@@ -308,7 +308,7 @@ class GameOfLife:
     end
 end
 
-let isTest = "--test" in sys.argv()
+let isTest = "--test" in lang.argv()
 let game = new GameOfLife(isTest)
 if isTest:
     game.step()
