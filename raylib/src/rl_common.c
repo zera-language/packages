@@ -3,9 +3,9 @@
 bool rl_checkArity(zeraVM* vm, int argc, int minA, int maxA, const char* fn) {
     if (argc < minA || (maxA >= 0 && argc > maxA)) {
         if (minA == maxA) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects %d argument(s), got %d.", fn, minA, argc);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() expects %d argument(s), got %d.", fn, minA, argc);
         }
-        return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects %d..%d argument(s), got %d.", fn, minA, maxA, argc);
+        return zera_throwError(vm, ZERA_ERR_VALUE, "%s() expects %d..%d argument(s), got %d.", fn, minA, maxA, argc);
     }
     return true;
 }
@@ -18,7 +18,7 @@ unsigned char rl_clampByte(double v) {
 
 bool rl_expectNum(zeraVM* vm, zeraValue v, const char* fn, double* out) {
     if (!zera_isNumber(v)) {
-        return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects a number.", fn);
+        return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects a number.", fn);
     }
     *out = zera_asNumber(v);
     return true;
@@ -40,7 +40,7 @@ bool rl_expectInt(zeraVM* vm, zeraValue v, const char* fn, int* out) {
 
 bool rl_expectBool(zeraVM* vm, zeraValue v, const char* fn, bool* out) {
     if (!zera_isBool(v)) {
-        return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects a boolean.", fn);
+        return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects a boolean.", fn);
     }
     *out = zera_asBool(v);
     return true;
@@ -48,7 +48,7 @@ bool rl_expectBool(zeraVM* vm, zeraValue v, const char* fn, bool* out) {
 
 bool rl_expectStr(zeraVM* vm, zeraValue v, const char* fn, const char** out) {
     if (!zera_isString(v)) {
-        return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects a string.", fn);
+        return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects a string.", fn);
     }
     *out = zera_asCString(v);
     return true;
@@ -58,13 +58,13 @@ static bool rl_readNumArray(zeraVM* vm, zeraValue arr, const char* fn,
                             int minLen, int maxLen, double* buf, int* outLen) {
     int count = zera_arrayLength(arr);
     if (count < minLen) {
-        return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects at least %d elements.", fn, minLen);
+        return zera_throwError(vm, ZERA_ERR_VALUE, "%s() expects at least %d elements.", fn, minLen);
     }
     int n = count < maxLen ? count : maxLen;
     for (int i = 0; i < n; i++) {
         zeraValue item = zera_arrayGet(arr, i);
         if (!zera_isNumber(item)) {
-            return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() numeric elements required.", fn);
+            return zera_throwError(vm, ZERA_ERR_TYPE, "%s() numeric elements required.", fn);
         }
         buf[i] = zera_asNumber(item);
     }
@@ -75,7 +75,7 @@ static bool rl_readNumArray(zeraVM* vm, zeraValue arr, const char* fn,
 static bool rl_mapGetFloatReq(zeraVM* vm, zeraValue map, const char* key, const char* fn, float* out) {
     zeraValue val = zera_valNull();
     if (!zera_mapGetStr(map, key, &val)) {
-        return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() missing field '%s'.", fn, key);
+        return zera_throwError(vm, ZERA_ERR_VALUE, "%s() missing field '%s'.", fn, key);
     }
     return rl_expectFloat(vm, val, fn, out);
 }
@@ -102,7 +102,7 @@ bool rl_expectVec2(zeraVM* vm, zeraValue v, const char* fn, Vector2* out) {
         return rl_mapGetFloatReq(vm, v, "x", fn, &out->x) &&
                rl_mapGetFloatReq(vm, v, "y", fn, &out->y);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Vector2 as [x,y] or {x,y}.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Vector2 as [x,y] or {x,y}.", fn);
 }
 
 bool rl_expectVec3(zeraVM* vm, zeraValue v, const char* fn, Vector3* out) {
@@ -119,7 +119,7 @@ bool rl_expectVec3(zeraVM* vm, zeraValue v, const char* fn, Vector3* out) {
                rl_mapGetFloatReq(vm, v, "y", fn, &out->y) &&
                rl_mapGetFloatReq(vm, v, "z", fn, &out->z);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Vector3 as [x,y,z] or {x,y,z}.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Vector3 as [x,y,z] or {x,y,z}.", fn);
 }
 
 bool rl_expectVec4(zeraVM* vm, zeraValue v, const char* fn, Vector4* out) {
@@ -138,7 +138,7 @@ bool rl_expectVec4(zeraVM* vm, zeraValue v, const char* fn, Vector4* out) {
                rl_mapGetFloatReq(vm, v, "z", fn, &out->z) &&
                rl_mapGetFloatReq(vm, v, "w", fn, &out->w);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Vector4 as [x,y,z,w] or {x,y,z,w}.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Vector4 as [x,y,z,w] or {x,y,z,w}.", fn);
 }
 
 bool rl_expectRect(zeraVM* vm, zeraValue v, const char* fn, Rectangle* out) {
@@ -156,15 +156,15 @@ bool rl_expectRect(zeraVM* vm, zeraValue v, const char* fn, Rectangle* out) {
         if (!rl_mapGetFloatReq(vm, v, "x", fn, &out->x) ||
             !rl_mapGetFloatReq(vm, v, "y", fn, &out->y)) return false;
         if (!zera_mapGetStr(v, "width", &vw) && !zera_mapGetStr(v, "w", &vw)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() rectangle requires 'width'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() rectangle requires 'width'.", fn);
         }
         if (!zera_mapGetStr(v, "height", &vh) && !zera_mapGetStr(v, "h", &vh)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() rectangle requires 'height'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() rectangle requires 'height'.", fn);
         }
         return rl_expectFloat(vm, vw, fn, &out->width) &&
                rl_expectFloat(vm, vh, fn, &out->height);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Rectangle as [x,y,w,h] or {x,y,width,height}.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Rectangle as [x,y,w,h] or {x,y,width,height}.", fn);
 }
 
 bool rl_expectColor(zeraVM* vm, zeraValue v, const char* fn, Color* out) {
@@ -190,7 +190,7 @@ bool rl_expectColor(zeraVM* vm, zeraValue v, const char* fn, Color* out) {
         out->a = rl_clampByte(a);
         return true;
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Color as [r,g,b,(a)] or {r,g,b,(a)}.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Color as [r,g,b,(a)] or {r,g,b,(a)}.", fn);
 }
 
 bool rl_expectMatrix(zeraVM* vm, zeraValue v, const char* fn, Matrix* out) {
@@ -206,7 +206,7 @@ bool rl_expectMatrix(zeraVM* vm, zeraValue v, const char* fn, Matrix* out) {
         (void)f;
         return true;
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Matrix as 16-number array [m0..m15].", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Matrix as 16-number array [m0..m15].", fn);
 }
 
 bool rl_expectRay(zeraVM* vm, zeraValue v, const char* fn, Ray* out) {
@@ -225,12 +225,12 @@ bool rl_expectRay(zeraVM* vm, zeraValue v, const char* fn, Ray* out) {
     if (zera_isMap(v)) {
         zeraValue pos = zera_valNull(), dir = zera_valNull();
         if (!zera_mapGetStr(v, "position", &pos) || !zera_mapGetStr(v, "direction", &dir)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() Ray requires 'position' and 'direction'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() Ray requires 'position' and 'direction'.", fn);
         }
         return rl_expectVec3(vm, pos, fn, &out->position) &&
                rl_expectVec3(vm, dir, fn, &out->direction);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Ray.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Ray.", fn);
 }
 
 bool rl_expectBBox(zeraVM* vm, zeraValue v, const char* fn, BoundingBox* out) {
@@ -249,12 +249,12 @@ bool rl_expectBBox(zeraVM* vm, zeraValue v, const char* fn, BoundingBox* out) {
     if (zera_isMap(v)) {
         zeraValue vmin = zera_valNull(), vmax = zera_valNull();
         if (!zera_mapGetStr(v, "min", &vmin) || !zera_mapGetStr(v, "max", &vmax)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() BoundingBox requires 'min' and 'max'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() BoundingBox requires 'min' and 'max'.", fn);
         }
         return rl_expectVec3(vm, vmin, fn, &out->min) &&
                rl_expectVec3(vm, vmax, fn, &out->max);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects BoundingBox.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects BoundingBox.", fn);
 }
 
 bool rl_expectCam2D(zeraVM* vm, zeraValue v, const char* fn, Camera2D* out) {
@@ -270,14 +270,14 @@ bool rl_expectCam2D(zeraVM* vm, zeraValue v, const char* fn, Camera2D* out) {
     if (zera_isMap(v)) {
         zeraValue off = zera_valNull(), tgt = zera_valNull();
         if (!zera_mapGetStr(v, "offset", &off) || !zera_mapGetStr(v, "target", &tgt)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() Camera2D requires 'offset' and 'target'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() Camera2D requires 'offset' and 'target'.", fn);
         }
         return rl_expectVec2(vm, off, fn, &out->offset) &&
                rl_expectVec2(vm, tgt, fn, &out->target) &&
                rl_mapGetFloatOpt(vm, v, "rotation", fn, 0.0f, &out->rotation) &&
                rl_mapGetFloatOpt(vm, v, "zoom", fn, 1.0f, &out->zoom);
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Camera2D.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Camera2D.", fn);
 }
 
 bool rl_expectCam3D(zeraVM* vm, zeraValue v, const char* fn, Camera3D* out) {
@@ -294,7 +294,7 @@ bool rl_expectCam3D(zeraVM* vm, zeraValue v, const char* fn, Camera3D* out) {
     if (zera_isMap(v)) {
         zeraValue pos = zera_valNull(), tgt = zera_valNull(), up = zera_valNull();
         if (!zera_mapGetStr(v, "position", &pos) || !zera_mapGetStr(v, "target", &tgt)) {
-            return zera_raiseError(vm, ZERA_ERR_VALUE, "%s() Camera3D requires 'position' and 'target'.", fn);
+            return zera_throwError(vm, ZERA_ERR_VALUE, "%s() Camera3D requires 'position' and 'target'.", fn);
         }
         if (!rl_expectVec3(vm, pos, fn, &out->position) ||
             !rl_expectVec3(vm, tgt, fn, &out->target)) return false;
@@ -309,7 +309,7 @@ bool rl_expectCam3D(zeraVM* vm, zeraValue v, const char* fn, Camera3D* out) {
         out->projection = (int)proj;
         return true;
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects Camera3D.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects Camera3D.", fn);
 }
 
 bool rl_expectNPatch(zeraVM* vm, zeraValue v, const char* fn, NPatchInfo* out) {
@@ -342,22 +342,22 @@ bool rl_expectNPatch(zeraVM* vm, zeraValue v, const char* fn, NPatchInfo* out) {
         out->layout = (int)lay;
         return true;
     }
-    return zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects NPatchInfo.", fn);
+    return zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects NPatchInfo.", fn);
 }
 
 Vector2* rl_expectVec2Array(zeraVM* vm, zeraValue v, const char* fn, int minCount, int* outCount) {
     if (!zera_isArray(v)) {
-        zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects an array of points.", fn);
+        zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects an array of points.", fn);
         return NULL;
     }
     int n = zera_arrayLength(v);
     if (n < minCount) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects at least %d points.", fn, minCount);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() expects at least %d points.", fn, minCount);
         return NULL;
     }
     Vector2* pts = (Vector2*)malloc(sizeof(Vector2) * (size_t)n);
     if (pts == NULL) {
-        zera_raiseError(vm, ZERA_ERR_RUNTIME, "Out of memory in %s().", fn);
+        zera_throwError(vm, ZERA_ERR_RUNTIME, "Out of memory in %s().", fn);
         return NULL;
     }
     for (int i = 0; i < n; i++) {
@@ -372,17 +372,17 @@ Vector2* rl_expectVec2Array(zeraVM* vm, zeraValue v, const char* fn, int minCoun
 
 Vector3* rl_expectVec3Array(zeraVM* vm, zeraValue v, const char* fn, int minCount, int* outCount) {
     if (!zera_isArray(v)) {
-        zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects an array of 3D points.", fn);
+        zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects an array of 3D points.", fn);
         return NULL;
     }
     int n = zera_arrayLength(v);
     if (n < minCount) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() expects at least %d 3D points.", fn, minCount);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() expects at least %d 3D points.", fn, minCount);
         return NULL;
     }
     Vector3* pts = (Vector3*)malloc(sizeof(Vector3) * (size_t)n);
     if (pts == NULL) {
-        zera_raiseError(vm, ZERA_ERR_RUNTIME, "Out of memory in %s().", fn);
+        zera_throwError(vm, ZERA_ERR_RUNTIME, "Out of memory in %s().", fn);
         return NULL;
     }
     for (int i = 0; i < n; i++) {
@@ -525,7 +525,7 @@ void* rl_allocHandleBox(zeraVM* vm, size_t size, const void* initData,
                         const char* tag, zeraFinalizerFn finalizer, zeraValue* outVal) {
     void* box = malloc(size);
     if (box == NULL) {
-        zera_raiseError(vm, ZERA_ERR_RUNTIME, "Out of memory allocating %s.", tag);
+        zera_throwError(vm, ZERA_ERR_RUNTIME, "Out of memory allocating %s.", tag);
         return NULL;
     }
     if (initData != NULL) memcpy(box, initData, size);
@@ -536,12 +536,12 @@ void* rl_allocHandleBox(zeraVM* vm, size_t size, const void* initData,
 
 void* rl_expectHandlePtr(zeraVM* vm, zeraValue v, const char* tag, const char* fn) {
     if (!zera_isHandle(v, tag)) {
-        zera_raiseError(vm, ZERA_ERR_TYPE, "%s() expects an open %s handle.", fn, tag);
+        zera_throwError(vm, ZERA_ERR_TYPE, "%s() expects an open %s handle.", fn, tag);
         return NULL;
     }
     void* ptr = zera_asHandleData(v);
     if (ptr == NULL) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() handle (%s) is already unloaded.", fn, tag);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() handle (%s) is already unloaded.", fn, tag);
         return NULL;
     }
     return ptr;
@@ -687,7 +687,7 @@ static void rl_finAutoEvents(zeraVM* vm, void* p) {
 Image* rl_expectImage(zeraVM* vm, zeraValue v, const char* fn) {
     Image* p = (Image*)rl_expectHandlePtr(vm, v, RL_TAG_IMAGE, fn);
     if (p != NULL && p->data == NULL) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() invalid or unloaded Image.", fn);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() invalid or unloaded Image.", fn);
         return NULL;
     }
     return p;
@@ -696,7 +696,7 @@ Image* rl_expectImage(zeraVM* vm, zeraValue v, const char* fn) {
 Texture2D* rl_expectTexture(zeraVM* vm, zeraValue v, const char* fn) {
     Texture2D* p = (Texture2D*)rl_expectHandlePtr(vm, v, RL_TAG_TEXTURE, fn);
     if (p != NULL && !IsTextureValid(*p)) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() invalid Texture.", fn);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() invalid Texture.", fn);
         return NULL;
     }
     return p;
@@ -705,7 +705,7 @@ Texture2D* rl_expectTexture(zeraVM* vm, zeraValue v, const char* fn) {
 RenderTexture2D* rl_expectRenderTexture(zeraVM* vm, zeraValue v, const char* fn) {
     RenderTexture2D* p = (RenderTexture2D*)rl_expectHandlePtr(vm, v, RL_TAG_RENDERTEX, fn);
     if (p != NULL && !IsRenderTextureValid(*p)) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() invalid RenderTexture.", fn);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() invalid RenderTexture.", fn);
         return NULL;
     }
     return p;
@@ -738,7 +738,7 @@ rlAnimListBox* rl_expectAnimList(zeraVM* vm, zeraValue v, const char* fn) {
 Wave* rl_expectWave(zeraVM* vm, zeraValue v, const char* fn) {
     Wave* p = (Wave*)rl_expectHandlePtr(vm, v, RL_TAG_WAVE, fn);
     if (p != NULL && p->data == NULL) {
-        zera_raiseError(vm, ZERA_ERR_VALUE, "%s() invalid Wave.", fn);
+        zera_throwError(vm, ZERA_ERR_VALUE, "%s() invalid Wave.", fn);
         return NULL;
     }
     return p;

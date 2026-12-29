@@ -88,7 +88,7 @@ my_pkg/
 Native plugins include `"zera.h"` and export `zera_plugin_init(zeraVM* vm, zeraObjModule* mod)` with `ZERA_EXPORT`:
 
 - **Entrypoint & Exports:** `ZERA_EXPORT bool zera_plugin_init(zeraVM* vm, zeraObjModule* mod)` registers functions (`arity >= 0` exact or `-1` variadic) and constants using `zeraModuleEntry`, `ZERA_MODULE_FN(name, fn, arity)`, `ZERA_MODULE_VAL(name, val)`, and `zera_moduleExportEntries(...)`.
-- **Function Signature:** `bool fn(zeraVM* vm, int argCount, zeraValue* args, zeraValue* out)` returns `true` on success (`*out = ...`) or `false` after `zera_raiseError(vm, kind, fmt, ...)`.
+- **Function Signature:** `bool fn(zeraVM* vm, int argCount, zeraValue* args, zeraValue* out)` returns `true` on success (`*out = ...`) or `false` after `zera_throwError(vm, kind, fmt, ...)`.
 - **Type Checks & Accessors:** `zera_isNull`, `zera_isBool`, `zera_isInt`, `zera_isNumber`, `zera_isString`, `zera_isArray`, `zera_isMap`, `zera_isHandle`, along with `zera_asInt`, `zera_tryAsInt`, `zera_asNumber`, `zera_asCString`, and `zera_asHandleData`.
 - **Constructors & GC Safety:** `zera_valNull()`, `zera_valBool()`, `zera_valInt(vm, i64)`, `zera_valNumber(d)`, `zera_valCString(vm, s)`, `zera_valHandle(vm, ptr, tag, finalizerFn)`. Protect heap values across allocations with `zera_push(vm, v)` / `zera_pop(vm)` or `zera_pinValue(vm, v)`.
 
@@ -98,7 +98,7 @@ Native plugins include `"zera.h"` and export `zera_plugin_init(zeraVM* vm, zeraO
 static bool pkg_double(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc;
     if (!zera_isInt(args[0])) {
-        return zera_raiseError(vm, ZERA_ERR_TYPE, "Expected an Int argument.");
+        return zera_throwError(vm, ZERA_ERR_TYPE, "Expected an Int argument.");
     }
     *out = zera_valInt(vm, zera_asInt(args[0]) * 2);
     return true;

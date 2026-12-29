@@ -563,7 +563,7 @@ static bool rl_updateModelAnimation(zeraVM* vm, int argc, zeraValue* args, zeraV
         !rl_expectInt(vm, args[2], "updateModelAnimation", &animIdx) ||
         !rl_expectInt(vm, args[3], "updateModelAnimation", &frame)) return false;
     if (animIdx < 0 || animIdx >= box->count) {
-        return zera_raiseError(vm, ZERA_ERR_INDEX, "updateModelAnimation() animation index out of range.");
+        return zera_throwError(vm, ZERA_ERR_INDEX, "updateModelAnimation() animation index out of range.");
     }
     UpdateModelAnimation(*mod, box->anims[animIdx], frame);
     *out = zera_valNull();

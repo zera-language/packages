@@ -270,7 +270,7 @@ static bool rl_updateAudioStream(zeraVM* vm, int argc, zeraValue* args, zeraValu
     AudioStream* s = rl_expectAudioStream(vm, args[0], "updateAudioStream");
     if (s == NULL) return false;
     if (!zera_isArray(args[1])) {
-        return zera_raiseError(vm, ZERA_ERR_TYPE, "updateAudioStream() expects an array of samples.");
+        return zera_throwError(vm, ZERA_ERR_TYPE, "updateAudioStream() expects an array of samples.");
     }
     int count = zera_arrayLength(args[1]);
     int ch = s->channels > 0 ? (int)s->channels : 1;
@@ -281,7 +281,7 @@ static bool rl_updateAudioStream(zeraVM* vm, int argc, zeraValue* args, zeraValu
     }
     if (s->sampleSize == 32) {
         float* pcm = (float*)malloc(sizeof(float) * (size_t)count);
-        if (pcm == NULL) return zera_raiseError(vm, ZERA_ERR_RUNTIME, "Out of memory.");
+        if (pcm == NULL) return zera_throwError(vm, ZERA_ERR_RUNTIME, "Out of memory.");
         for (int i = 0; i < count; i++) {
             zeraValue sv = zera_arrayGet(args[1], i);
             pcm[i] = zera_isNumber(sv) ? (float)zera_asNumber(sv) : 0.0f;
@@ -290,7 +290,7 @@ static bool rl_updateAudioStream(zeraVM* vm, int argc, zeraValue* args, zeraValu
         free(pcm);
     } else {
         short* pcm = (short*)malloc(sizeof(short) * (size_t)count);
-        if (pcm == NULL) return zera_raiseError(vm, ZERA_ERR_RUNTIME, "Out of memory.");
+        if (pcm == NULL) return zera_throwError(vm, ZERA_ERR_RUNTIME, "Out of memory.");
         for (int i = 0; i < count; i++) {
             zeraValue sv = zera_arrayGet(args[1], i);
             double v = zera_isNumber(sv) ? zera_asNumber(sv) : 0.0;

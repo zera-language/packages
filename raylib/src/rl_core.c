@@ -400,7 +400,7 @@ static bool rl_setShaderValue(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
         if (!rl_expectVec4(vm, args[2], "setShaderValue", &v)) return false;
         SetShaderValue(*sh, loc, &v, utype);
     } else {
-        return zera_raiseError(vm, ZERA_ERR_VALUE, "setShaderValue() unsupported uniform type %d.", utype);
+        return zera_throwError(vm, ZERA_ERR_VALUE, "setShaderValue() unsupported uniform type %d.", utype);
     }
     *out = zera_valNull();
     return true;
@@ -619,7 +619,7 @@ static bool rl_openURL(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
 
 static bool rl_compressText(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc;
-    if (!zera_isString(args[0])) return zera_raiseError(vm, ZERA_ERR_TYPE, "compressData() expects a string.");
+    if (!zera_isString(args[0])) return zera_throwError(vm, ZERA_ERR_TYPE, "compressData() expects a string.");
     const char* src = zera_asCString(args[0]);
     int srcLen = (int)strlen(src);
     int compSize = 0;
@@ -642,11 +642,11 @@ static bool rl_decompressText(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     if (!rl_expectStr(vm, args[0], "decompressData", &b64)) return false;
     int compLen = 0;
     unsigned char* comp = DecodeDataBase64((const unsigned char*)b64, &compLen);
-    if (comp == NULL) return zera_raiseError(vm, ZERA_ERR_VALUE, "decompressData() invalid base64 payload.");
+    if (comp == NULL) return zera_throwError(vm, ZERA_ERR_VALUE, "decompressData() invalid base64 payload.");
     int dataLen = 0;
     unsigned char* raw = DecompressData(comp, compLen, &dataLen);
     MemFree(comp);
-    if (raw == NULL) return zera_raiseError(vm, ZERA_ERR_VALUE, "decompressData() decompression failed.");
+    if (raw == NULL) return zera_throwError(vm, ZERA_ERR_VALUE, "decompressData() decompression failed.");
     *out = zera_valString(vm, (const char*)raw, dataLen);
     MemFree(raw);
     return true;
