@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "repository": "https://github.com/zera-language/packages",
-  "generatedAt": "2026-12-29T22:41:21.044Z",
+  "generatedAt": "2026-12-29T23:10:25.918Z",
   "packages": {
     "raylib": {
       "name": "raylib",
@@ -36,7 +36,7 @@
     "webview": {
       "name": "webview",
       "version": "1.0.0",
-      "description": "Comprehensive cross-platform desktop WebView framework for Zera (Windows WebView2, Linux WebKitGTK, macOS WebKit) with bidirectional JS bridge, dialogs, menus, system tray, and async Event Loop integration.",
+      "description": "Cross-platform desktop WebView package for Zera with WebView2/WebKit, first-class async/await Future integration, bidirectional JS bridge, dialogs, menus, and system tray.",
       "author": {
         "name": "Harizi Riyadh",
         "email": "hariziriyadh@gmail.com"

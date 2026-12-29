@@ -1,53 +1,81 @@
+import webview
 import assert
-import "../init.zera" as webview
 
-# 1. Version & public API exports
-assert.equal(webview.version(), "1.0.0", "version()")
-assert.equal(webview.VERSION, "1.0.0", "VERSION constant")
-assert.isTrue(isClass(webview.App), "App class exported")
-assert.isTrue(isClass(webview.Window), "Window class exported")
-assert.isTrue(isClass(webview.Bridge), "Bridge class exported")
-assert.isTrue(isClass(webview.Menu), "Menu class exported")
-assert.isTrue(isClass(webview.Tray), "Tray class exported")
-assert.isTrue(isClass(webview.Notification), "Notification class exported")
-assert.isTrue(isCallable(webview.createWindow), "createWindow exported")
-assert.isTrue(isCallable(webview.createMenu), "createMenu exported")
-assert.isTrue(isCallable(webview.createTray), "createTray exported")
-assert.isTrue(isCallable(webview.showMessageBox), "showMessageBox exported")
-assert.isTrue(isCallable(webview.showOpenFileDialog), "showOpenFileDialog exported")
-assert.isTrue(isCallable(webview.showSaveFileDialog), "showSaveFileDialog exported")
-assert.isTrue(isCallable(webview.showOpenFolderDialog), "showOpenFolderDialog exported")
-assert.isTrue(isCallable(webview.showColorPicker), "showColorPicker exported")
+# 1. Runtime & version
+let ver = webview.version()
+assert.notNull(ver)
+assert.isTrue(ver.len() > 0)
 
-# 2. Protocol registration helpers
-webview.registerProtocol("zera", fn(url): return url end)
-assert.isTrue(webview.registeredProtocols().contains("zera"), "protocol registered")
-webview.unregisterProtocol("zera")
-assert.isFalse(webview.registeredProtocols().contains("zera"), "protocol unregistered")
+# 2. Hidden Window construction, geometry, state & close lifecycle
+let win = new webview.Window({
+    "title": "Unit Window",
+    "width": 640,
+    "height": 480,
+    "visible": False,
+    "darkMode": True,
+    "alwaysOnTop": False
+})
 
-# 3. Native Menu handle construction & cleanup
-let m = webview.createMenu("Context")
-assert.isTrue(m.isValid(), "menu handle valid")
-m.addItem("Open", fn(): end)
-m.addSeparator()
-let sub = m.addSubmenu("More")
-assert.isTrue(sub.isValid(), "submenu handle valid")
-sub.addItem("About", fn(): end)
-m.destroy()
-assert.isFalse(m.isValid(), "menu handle invalidated after destroy")
+assert.isFalse(win.isClosed())
+assert.isFalse(win.isVisible())
+assert.equal(win.title(), "Unit Window")
 
-# 4. Notification construction & log level validation
-let n = new webview.Notification("Title", "Body", { "sound": False, "timeout": 2 })
-assert.equal(n.title, "Title", "notification title")
-assert.equal(n.message, "Body", "notification message")
-webview.setLogLevel("warn")
+win.setTitle("Updated Title")
+assert.equal(win.title(), "Updated Title")
 
-let caught = False
-try:
-    webview.setLogLevel("invalid_level")
-catch e of ValueError:
-    caught = True
-end
-assert.isTrue(caught, "invalid log level throws ValueError")
+win.setSize(800, 600)
+let sz = win.size()
+assert.isTrue(sz["width"] > 0)
+assert.isTrue(sz["height"] > 0)
 
-print("webview unit tests OK")
+win.minSize(400, 300)
+win.maxSize(1600, 1200)
+win.setPosition(120, 80)
+let pos = win.position()
+assert.equal(pos["x"], 120)
+assert.equal(pos["y"], 80)
+
+win.center()
+let scr = win.screen()
+assert.isTrue(scr["width"] > 0)
+assert.isTrue(scr["height"] > 0)
+
+win.setAlwaysOnTop(True)
+assert.isTrue(win.isAlwaysOnTop())
+win.setAlwaysOnTop(False)
+assert.isFalse(win.isAlwaysOnTop())
+
+win.setZoom(1.25)
+assert.equal(win.zoom(), 1.25)
+
+win.close()
+assert.isTrue(win.isClosed())
+
+# Operating on a closed window raises a clear runtime error
+assert.throws(fn():
+    win.setTitle("Should Fail")
+end)
+
+# 3. Menu & Submenu construction & cleanup
+let menu = new webview.Menu()
+let checkId = menu.addCheckItem("Enabled", True, fn(): end)
+assert.isTrue(checkId > 0)
+menu.setChecked(checkId, False)
+menu.addItem("Action", fn(): end)
+menu.addSeparator()
+let sub = menu.addSubmenu("More")
+sub.addItem("Nested", fn(): end)
+menu.destroy()
+
+# 4. Tray construction & cleanup
+let tray = new webview.Tray({ "tooltip": "Zera Unit Tray" })
+tray.setTooltip("Updated Tooltip")
+tray.onClick(fn(): end)
+tray.destroy()
+
+# 5. Single instance mutex guard
+let id = "zera_unit_unique_lock_001"
+assert.isTrue(webview.requestSingleInstance(id))
+assert.isFalse(webview.requestSingleInstance(id))
+
+print("Unit tests passed! WebView version:", ver)

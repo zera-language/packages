@@ -1,487 +1,529 @@
-# Native desktop WebView window controller.
+import "./native" as native
 
-import fs
-import path
-import "./native.zera" as nat
-import "./utils.zera" as utils
-
-let _wv = nat._wv
+fn _callWithArgs(handler, args):
+    let n = args.len()
+    if n == 0:
+        return handler()
+    end
+    if n == 1:
+        return handler(args[0])
+    end
+    if n == 2:
+        return handler(args[0], args[1])
+    end
+    if n == 3:
+        return handler(args[0], args[1], args[2])
+    end
+    if n == 4:
+        return handler(args[0], args[1], args[2], args[3])
+    end
+    if n == 5:
+        return handler(args[0], args[1], args[2], args[3], args[4])
+    end
+    if n == 6:
+        return handler(args[0], args[1], args[2], args[3], args[4], args[5])
+    end
+    if n == 7:
+        return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6])
+    end
+    return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+end
 
 class Window:
-    init(app, options = {}):
-        self.app = app
-        self._options = options
-        self._debug = bool(utils.getOpt(options, "debug", False))
-
-        let title     = str(utils.getOpt(options, "title", "Zera App"))
-        let width     = utils.getOpt(options, "width", 1024)
-        let height    = utils.getOpt(options, "height", 768)
-        let x         = utils.getOpt(options, "x", -1)
-        let y         = utils.getOpt(options, "y", -1)
-        let frameless = bool(utils.getOpt(options, "frameless", False))
-        let resizable = bool(utils.getOpt(options, "resizable", True))
-        let minWidth  = utils.getOpt(options, "minWidth", 400)
-        let minHeight = utils.getOpt(options, "minHeight", 300)
-        let maxWidth  = utils.getOpt(options, "maxWidth", 0)
-        let maxHeight = utils.getOpt(options, "maxHeight", 0)
-        let vhDir     = str(utils.getOpt(options, "virtualHostDir", ""))
-
-        utils.sysLog("Window", "Creating native window: '${title}' (${width}x${height})")
-        self._handle = _wv.windowCreate(
-            title, width, height, x, y,
-            frameless, resizable,
-            minWidth, minHeight, maxWidth, maxHeight,
-            self._debug
-        )
-
-        self.bridge = Null
-        self._alwaysOnTop = False
-        self._loaded = False
-        self._closed = False
-
-        self._onClose = Null
-        self._onMove = Null
-        self._onResize = Null
-        self._onFocus = Null
-        self._onBlur = Null
-        self._onMaximize = Null
-        self._onMinimize = Null
-        self._onRestore = Null
-        self._onNavigate = Null
-        self._onTitleChange = Null
-        self._onLoad = Null
-
-        # Map a local virtual host folder using `.localhost` (RFC 6761) so local assets load cleanly.
-        let resolvedDir = (vhDir != "") ? nat.resolveAssetPath(vhDir) else nat.callerScriptDir()
-        self._virtualHostName = "zera.localhost"
-        self._virtualHostDir = resolvedDir
-        self._virtualHostMapped = False
-        try:
-            self._virtualHostMapped = _wv.windowSetVirtualHostMapping(
-                self._handle, self._virtualHostName, resolvedDir
-            )
-        catch err:
-            utils.sysLog("Window", "Virtual host mapping skipped: ${err}", "debug")
+    init(options = {}):
+        if options == Null:
+            options = {}
         end
+        self._events = {}
+        let info = native.winCreate(options)
+        self._id = info["id"]
+        self._handle = info["handle"]
 
-        if bool(utils.getOpt(options, "darkMode", False)):
-            self.setDarkTitleBar(True)
-        end
+        let me = self
+        native.winSetAsyncBindHelper(self._handle, fn(seq, task):
+            return me._awaitBound(seq, task)
+        end)
 
-        let selfRef = self
-        _wv.windowSetCloseCallback(self._handle, fn():
-            let shouldClose = True
-            try:
-                if !isNull(selfRef._onClose):
-                    let res = selfRef._onClose()
-                    if res == False:
-                        shouldClose = False
-                    end
-                end
-            catch err:
-                utils.sysLog("Window", "Error in onClose callback: ${err}", "error")
+        native.winBind(self._handle, "__zeraEmit", fn(event, data = Null):
+            me._dispatchEvent(event, data)
+            return Null
+        end)
+
+        native.winBind(self._handle, "__zeraStartDrag", fn():
+            if !native.winIsClosed(me._handle):
+                native.winStartDrag(me._handle)
             end
-            if shouldClose:
-                selfRef.close()
-            end
+            return Null
         end)
     end
 
-    isValid(): return !self._closed and !isNull(self._handle) end
-    isClosed(): return self._closed or isNull(self._handle) end
-
-    close():
-        if self.isClosed(): return end
-        let h = self._handle
-        self._handle = Null
-        self._closed = True
-        _wv.windowSetCloseCallback(h, Null)
-        _wv.windowDestroy(h)
-        if !isNull(self.app) and isFunction(self.app._onWindowClosed):
-            self.app._onWindowClosed(self)
+    async _awaitBound(seq, task):
+        try:
+            let value = await task
+            native.winResolveBind(self._id, seq, True, value)
+        catch err:
+            let msg = "Async handler failed."
+            if err != Null:
+                msg = err.message
+            end
+            native.winResolveBind(self._id, seq, False, msg)
         end
     end
 
-    # ---- Geometry & Window State ----
-
-    setTitle(t):
-        if self.isClosed(): return end
-        _wv.windowSetTitle(self._handle, str(t))
+    _dispatchEvent(event, data):
+        if !self._events.has(event):
+            return
+        end
+        let list = self._events[event]
+        for cb in list:
+            cb(data)
+        end
     end
 
-    title():
-        if self.isClosed(): return "" end
-        return _wv.windowGetTitle(self._handle)
-    end
+    # ---------- Lifecycle ----------
 
-    setSize(width, height):
-        if self.isClosed(): return end
-        _wv.windowSetSize(self._handle, width, height)
-    end
-
-    size():
-        if self.isClosed(): return { "width": 0, "height": 0 } end
-        let s = _wv.windowGetSize(self._handle)
-        return { "width": s[0], "height": s[1] }
-    end
-
-    setPosition(x, y):
-        if self.isClosed(): return end
-        _wv.windowSetPosition(self._handle, x, y)
-    end
-
-    position():
-        if self.isClosed(): return { "x": 0, "y": 0 } end
-        let p = _wv.windowGetPosition(self._handle)
-        return { "x": p[0], "y": p[1] }
-    end
-
-    center():
-        if self.isClosed(): return end
-        _wv.windowCenter(self._handle)
-    end
-
-    minimize():
-        if self.isClosed(): return end
-        _wv.windowMinimize(self._handle)
-    end
-
-    maximize():
-        if self.isClosed(): return end
-        _wv.windowMaximize(self._handle)
-    end
-
-    restore():
-        if self.isClosed(): return end
-        _wv.windowRestore(self._handle)
+    ready():
+        return native.winReadyFuture(self._handle)
     end
 
     show():
-        if self.isClosed(): return end
-        _wv.windowShow(self._handle)
+        native.winShow(self._handle)
+        return self
     end
 
     hide():
-        if self.isClosed(): return end
-        _wv.windowHide(self._handle)
+        native.winHide(self._handle)
+        return self
     end
 
     focus():
-        if self.isClosed(): return end
-        _wv.windowFocus(self._handle)
+        native.winFocus(self._handle)
+        return self
     end
 
-    isMaximized(): return self.isClosed() ? False else _wv.windowIsMaximized(self._handle) end
-    isMinimized(): return self.isClosed() ? False else _wv.windowIsMinimized(self._handle) end
-    isVisible():   return self.isClosed() ? False else _wv.windowIsVisible(self._handle) end
-    isFocused():   return self.isClosed() ? False else _wv.windowIsFocused(self._handle) end
-    isFullscreen():return self.isClosed() ? False else _wv.windowIsFullscreen(self._handle) end
-    isAlwaysOnTop(): return self._alwaysOnTop end
-    isLoaded():    return self._loaded end
+    close():
+        native.winClose(self._handle)
+    end
 
-    # ---- Appearance & Native Chrome ----
+    isClosed():
+        return native.winIsClosed(self._handle)
+    end
+
+    isVisible():
+        return native.winIsVisible(self._handle)
+    end
+
+    isFocused():
+        return native.winIsFocused(self._handle)
+    end
+
+    run():
+        native.winRun(self._handle)
+    end
+
+    runAsync():
+        return native.winRunAsync(self._handle)
+    end
+
+    # ---------- Geometry & Window State ----------
+
+    title():
+        return native.winGetTitle(self._handle)
+    end
+
+    setTitle(value):
+        native.winSetTitle(self._handle, value)
+        return self
+    end
+
+    size():
+        return native.winGetSize(self._handle)
+    end
+
+    setSize(width, height):
+        native.winSetSize(self._handle, width, height)
+        return self
+    end
+
+    minSize(width, height):
+        native.winSetMinSize(self._handle, width, height)
+        return self
+    end
+
+    maxSize(width, height):
+        native.winSetMaxSize(self._handle, width, height)
+        return self
+    end
+
+    position():
+        return native.winGetPosition(self._handle)
+    end
+
+    setPosition(x, y):
+        native.winSetPosition(self._handle, x, y)
+        return self
+    end
+
+    center():
+        native.winCenter(self._handle)
+        return self
+    end
 
     setResizable(enabled):
-        if self.isClosed(): return end
-        _wv.windowSetResizable(self._handle, bool(enabled))
+        native.winSetResizable(self._handle, enabled)
+        return self
     end
 
-    setMinSize(width, height):
-        if self.isClosed(): return end
-        _wv.windowSetMinSize(self._handle, width, height)
+    minimize():
+        native.winMinimize(self._handle)
+        return self
     end
 
-    setMaxSize(width, height):
-        if self.isClosed(): return end
-        _wv.windowSetMaxSize(self._handle, width, height)
+    maximize():
+        native.winMaximize(self._handle)
+        return self
+    end
+
+    restore():
+        native.winRestore(self._handle)
+        return self
+    end
+
+    isMinimized():
+        return native.winIsMinimized(self._handle)
+    end
+
+    isMaximized():
+        return native.winIsMaximized(self._handle)
     end
 
     setFullscreen(enabled):
-        if self.isClosed(): return end
-        _wv.windowSetFullscreen(self._handle, bool(enabled))
+        native.winSetFullscreen(self._handle, enabled)
+        return self
+    end
+
+    isFullscreen():
+        return native.winIsFullscreen(self._handle)
     end
 
     setAlwaysOnTop(enabled):
-        if self.isClosed(): return end
-        self._alwaysOnTop = bool(enabled)
-        _wv.windowSetAlwaysOnTop(self._handle, self._alwaysOnTop)
+        native.winSetAlwaysOnTop(self._handle, enabled)
+        return self
+    end
+
+    isAlwaysOnTop():
+        return native.winIsAlwaysOnTop(self._handle)
+    end
+
+    flash(active = True):
+        native.winFlash(self._handle, active)
+        return self
+    end
+
+    startDrag():
+        native.winStartDrag(self._handle)
+        return self
+    end
+
+    screen():
+        return native.winScreen(self._handle)
+    end
+
+    # ---------- Appearance ----------
+
+    setDarkMode(enabled):
+        native.winSetDarkMode(self._handle, enabled)
+        return self
     end
 
     setOpacity(alpha):
-        if self.isClosed(): return end
-        _wv.windowSetOpacity(self._handle, alpha)
+        native.winSetOpacity(self._handle, alpha)
+        return self
     end
 
-    setBackgroundColor(r, g, b, a = 255):
-        if self.isClosed(): return end
-        _wv.windowSetBackgroundColor(self._handle, r, g, b, a)
+    setBackground(r, g, b, a = 255):
+        native.winSetBackground(self._handle, r, g, b, a)
+        return self
     end
 
-    setDarkTitleBar(enabled):
-        if self.isClosed(): return end
-        _wv.windowSetDarkMode(self._handle, bool(enabled))
+    setIcon(path):
+        native.winSetIcon(self._handle, path)
+        return self
     end
 
-    setIcon(iconPath):
-        if self.isClosed(): return end
-        _wv.windowSetIcon(self._handle, nat.resolveAssetPath(str(iconPath)))
-    end
+    # ---------- Browser & Navigation ----------
 
-    startDragging():
-        if self.isClosed(): return end
-        _wv.windowStartDragging(self._handle)
-    end
-
-    flash(enabled = True):
-        if self.isClosed(): return end
-        _wv.windowFlash(self._handle, bool(enabled))
-    end
-
-    screenSize():
-        let s = _wv.windowGetScreenSize()
-        return { "width": s[0], "height": s[1] }
-    end
-
-    availableScreenSize():
-        let s = _wv.windowGetAvailableSize()
-        return { "width": s[0], "height": s[1] }
-    end
-
-    # ---- Navigation, Content & JS ----
-
-    setVirtualHost(hostName, folderPath):
-        if self.isClosed(): return False end
-        let resolved = nat.resolveAssetPath(str(folderPath))
-        let ok = _wv.windowSetVirtualHostMapping(self._handle, str(hostName), resolved)
-        if ok:
-            self._virtualHostName = str(hostName)
-            self._virtualHostDir = resolved
-            self._virtualHostMapped = True
-        end
-        return ok
+    setHtml(html):
+        native.winSetHtml(self._handle, html)
+        return self
     end
 
     navigate(url):
-        if self.isClosed(): return end
-        let target = str(url)
-        let lower = target.lower()
-        let isRemote = lower.startsWith("http://") or lower.startsWith("https://") or
-                       lower.startsWith("file://") or lower.startsWith("data:") or
-                       lower.startsWith("about:")
-        if !isRemote:
-            let resolved = nat.resolveAssetPath(target)
-            if self._virtualHostMapped and fs.exists(resolved):
-                let normBase = path.normalize(self._virtualHostDir).replace("\\", "/")
-                let normFile = path.normalize(path.resolve(resolved)).replace("\\", "/")
-                if normFile.lower().startsWith(normBase.lower()):
-                    let rel = normFile.slice(len(normBase), len(normFile)).lStrip("/")
-                    target = "http://${self._virtualHostName}/${rel}"
-                else:
-                    target = "file:///" + normFile.lStrip("/")
-                end
-            else:
-                target = "file:///" + path.normalize(path.resolve(resolved)).replace("\\", "/").lStrip("/")
-            end
-        end
-        self._loaded = False
-        _wv.windowNavigate(self._handle, target)
+        native.winNavigate(self._handle, url)
+        return self
     end
 
-    setHtml(html):
-        if self.isClosed(): return end
-        self._loaded = False
-        _wv.windowSetHtml(self._handle, str(html))
+    serveFolder(host, folder):
+        native.winServeFolder(self._handle, host, folder)
+        return self
     end
 
-    eval(jsCode):
-        if self.isClosed(): return end
-        _wv.windowEval(self._handle, str(jsCode))
-    end
-
-    initScript(jsCode):
-        if self.isClosed(): return end
-        _wv.windowInit(self._handle, str(jsCode))
+    onRequest(pattern, handler):
+        native.winOnRequest(self._handle, pattern, handler)
+        return self
     end
 
     reload():
-        if self.isClosed(): return end
-        _wv.windowReload(self._handle)
+        native.winReload(self._handle)
+        return self
     end
 
-    goBack():
-        if self.isClosed(): return end
-        _wv.windowGoBack(self._handle)
+    stop():
+        native.winStop(self._handle)
+        return self
     end
 
-    goForward():
-        if self.isClosed(): return end
-        _wv.windowGoForward(self._handle)
+    back():
+        native.winBack(self._handle)
+        return self
     end
 
-    canGoBack():    return self.isClosed() ? False else _wv.windowCanGoBack(self._handle) end
-    canGoForward(): return self.isClosed() ? False else _wv.windowCanGoForward(self._handle) end
-
-    setZoom(level):
-        if self.isClosed(): return end
-        _wv.windowSetZoomLevel(self._handle, level)
+    forward():
+        native.winForward(self._handle)
+        return self
     end
 
-    zoom():
-        if self.isClosed(): return 1.0 end
-        return _wv.windowGetZoomLevel(self._handle)
+    canGoBack():
+        return native.winCanGoBack(self._handle)
     end
 
-    openDevTools():
-        if self.isClosed(): return end
-        _wv.windowOpenDevTools(self._handle)
+    canGoForward():
+        return native.winCanGoForward(self._handle)
     end
 
     url():
-        if self.isClosed(): return "" end
-        return _wv.windowGetUrl(self._handle)
+        return native.winUrl(self._handle)
     end
 
-    setContextMenuEnabled(enabled):
-        if self.isClosed(): return end
-        _wv.windowSetContextMenu(self._handle, bool(enabled))
+    pageTitle():
+        return native.winPageTitle(self._handle)
     end
 
-    popupMenu(menu):
-        if self.isClosed(): return end
-        let menuHandle = isInstance(menu) ? menu._handle else menu
-        _wv.menuPopup(self._handle, menuHandle)
+    zoom():
+        return native.winZoom(self._handle)
+    end
+
+    setZoom(factor):
+        native.winSetZoom(self._handle, factor)
+        return self
     end
 
     setUserAgent(ua):
-        if self.isClosed(): return end
-        _wv.windowSetUserAgent(self._handle, str(ua))
+        native.winSetUserAgent(self._handle, ua)
+        return self
+    end
+
+    setContextMenu(enabled):
+        native.winSetContextMenu(self._handle, enabled)
+        return self
+    end
+
+    setDevTools(enabled):
+        native.winSetDevTools(self._handle, enabled)
+        return self
+    end
+
+    openDevTools():
+        native.winOpenDevTools(self._handle)
+        return self
     end
 
     clearCache():
-        if self.isClosed(): return end
-        _wv.windowClearCache(self._handle)
+        native.winClearCache(self._handle)
+        return self
     end
 
     clearCookies():
-        if self.isClosed(): return end
-        _wv.windowClearCookies(self._handle)
+        native.winClearCookies(self._handle)
+        return self
     end
 
-    print():
-        if self.isClosed(): return end
-        _wv.windowPrint(self._handle)
+    printPage():
+        native.winPrintPage(self._handle)
+        return self
     end
 
-    # ---- IPC Shorthands ----
+    setStatusBar(enabled):
+        native.winSetStatusBar(self._handle, enabled)
+        return self
+    end
 
-    expose(name, handler):
-        if isNull(self.bridge):
-            throw new RuntimeError("Window has no attached IPC Bridge.")
+    setAcceleratorKeys(enabled):
+        native.winSetAcceleratorKeys(self._handle, enabled)
+        return self
+    end
+
+    setMuted(muted):
+        native.winSetMuted(self._handle, muted)
+        return self
+    end
+
+    isMuted():
+        return native.winIsMuted(self._handle)
+    end
+
+    screenshot(path, format = "png"):
+        return native.winScreenshotAsync(self._handle, path, format)
+    end
+
+    printToPdf(path):
+        return native.winPrintToPdfAsync(self._handle, path)
+    end
+
+    clearBrowsingData(kind = "all"):
+        return native.winClearBrowsingDataAsync(self._handle, kind)
+    end
+
+    cookies(url = ""):
+        return native.winCookiesAsync(self._handle, url)
+    end
+
+    setCookie(cookie):
+        native.winSetCookie(self._handle, cookie)
+        return self
+    end
+
+    deleteCookies(name, url = ""):
+        native.winDeleteCookies(self._handle, name, url)
+        return self
+    end
+
+    # ---------- Scripts, Async Eval & IPC ----------
+
+    initScript(js):
+        native.winInitScript(self._handle, js)
+        return self
+    end
+
+    exec(js):
+        native.winExec(self._handle, js)
+        return self
+    end
+
+    eval(js):
+        return native.winEvalAsync(self._handle, js)
+    end
+
+    bind(name, handler):
+        native.winBind(self._handle, name, fn(...args):
+            try:
+                return _callWithArgs(handler, args)
+            catch err:
+                return { "__wvError": err.message }
+            end
+        end)
+        return self
+    end
+
+    unbind(name):
+        native.winUnbind(self._handle, name)
+        return self
+    end
+
+    on(event, handler):
+        if !self._events.has(event):
+            self._events[event] = []
         end
-        self.bridge.expose(name, handler)
+        self._events[event].append(handler)
+        return self
     end
 
-    emit(channel, data = Null):
-        if isNull(self.bridge):
-            throw new RuntimeError("Window has no attached IPC Bridge.")
+    off(event):
+        if self._events.has(event):
+            self._events.pop(event)
         end
-        self.bridge.emit(channel, data)
+        return self
     end
 
-    # ---- Event Subscriptions ----
-
-    onClose(callback):
-        self._onClose = callback
+    emit(event, data = Null):
+        native.winEmit(self._handle, event, data)
+        return self
     end
 
-    onMove(callback):
-        if self.isClosed(): return end
-        self._onMove = callback
-        let selfRef = self
-        _wv.windowSetMoveCallback(self._handle, fn(x, y):
-            if !isNull(selfRef._onMove): selfRef._onMove(x, y) end
-        end)
+    # ---------- Window Events ----------
+
+    onReady(handler):
+        native.winOnEvent(self._handle, "ready", handler)
+        return self
     end
 
-    onResize(callback):
-        if self.isClosed(): return end
-        self._onResize = callback
-        let selfRef = self
-        _wv.windowSetResizeCallback(self._handle, fn(w, h):
-            if !isNull(selfRef._onResize): selfRef._onResize(w, h) end
-        end)
+    onLoad(handler):
+        native.winOnEvent(self._handle, "load", handler)
+        return self
     end
 
-    onFocus(callback):
-        if self.isClosed(): return end
-        self._onFocus = callback
-        let selfRef = self
-        _wv.windowSetFocusCallback(self._handle, fn():
-            if !isNull(selfRef._onFocus): selfRef._onFocus() end
-        end)
+    onNavigate(handler):
+        native.winOnEvent(self._handle, "navigate", handler)
+        return self
     end
 
-    onBlur(callback):
-        if self.isClosed(): return end
-        self._onBlur = callback
-        let selfRef = self
-        _wv.windowSetBlurCallback(self._handle, fn():
-            if !isNull(selfRef._onBlur): selfRef._onBlur() end
-        end)
+    onTitleChange(handler):
+        native.winOnEvent(self._handle, "title", handler)
+        return self
     end
 
-    onMaximize(callback):
-        if self.isClosed(): return end
-        self._onMaximize = callback
-        let selfRef = self
-        _wv.windowSetMaximizeCallback(self._handle, fn():
-            if !isNull(selfRef._onMaximize): selfRef._onMaximize() end
-        end)
+    onMove(handler):
+        native.winOnEvent(self._handle, "move", handler)
+        return self
     end
 
-    onMinimize(callback):
-        if self.isClosed(): return end
-        self._onMinimize = callback
-        let selfRef = self
-        _wv.windowSetMinimizeCallback(self._handle, fn():
-            if !isNull(selfRef._onMinimize): selfRef._onMinimize() end
-        end)
+    onResize(handler):
+        native.winOnEvent(self._handle, "resize", handler)
+        return self
     end
 
-    onRestore(callback):
-        if self.isClosed(): return end
-        self._onRestore = callback
-        let selfRef = self
-        _wv.windowSetRestoreCallback(self._handle, fn():
-            if !isNull(selfRef._onRestore): selfRef._onRestore() end
-        end)
+    onFocus(handler):
+        native.winOnEvent(self._handle, "focus", handler)
+        return self
     end
 
-    onNavigate(callback):
-        if self.isClosed(): return end
-        self._onNavigate = callback
-        let selfRef = self
-        _wv.windowSetNavigateCallback(self._handle, fn(u):
-            if !isNull(selfRef._onNavigate): selfRef._onNavigate(u) end
-        end)
+    onBlur(handler):
+        native.winOnEvent(self._handle, "blur", handler)
+        return self
     end
 
-    onTitleChange(callback):
-        if self.isClosed(): return end
-        self._onTitleChange = callback
-        let selfRef = self
-        _wv.windowSetTitleCallback(self._handle, fn(t):
-            if !isNull(selfRef._onTitleChange): selfRef._onTitleChange(t) end
-        end)
+    onMaximize(handler):
+        native.winOnEvent(self._handle, "maximize", handler)
+        return self
     end
 
-    onLoad(callback):
-        if self.isClosed(): return end
-        self._onLoad = callback
-        let selfRef = self
-        _wv.windowSetLoadCallback(self._handle, fn(u):
-            selfRef._loaded = True
-            if !isNull(selfRef._onLoad): selfRef._onLoad(u) end
-        end)
+    onMinimize(handler):
+        native.winOnEvent(self._handle, "minimize", handler)
+        return self
+    end
+
+    onRestore(handler):
+        native.winOnEvent(self._handle, "restore", handler)
+        return self
+    end
+
+    onClose(handler):
+        native.winOnEvent(self._handle, "close", handler)
+        return self
+    end
+
+    onNewWindow(handler):
+        native.winOnEvent(self._handle, "newWindow", handler)
+        return self
+    end
+
+    onDownload(handler):
+        native.winOnEvent(self._handle, "download", handler)
+        return self
+    end
+
+    onPermission(handler):
+        native.winOnEvent(self._handle, "permission", handler)
+        return self
     end
 end

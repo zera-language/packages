@@ -1,0 +1,195 @@
+import webview
+import asyncio
+import json
+import fs
+import path
+import assert
+
+async fn waitUntil(win, expr, timeoutMs = 4000):
+    let elapsed = 0
+    while elapsed < timeoutMs:
+        let v = await win.eval(expr)
+        if v != Null:
+            return v
+        end
+        await asyncio.sleep(25)
+        elapsed += 25
+    end
+    throw new RuntimeError("Timed out waiting for JS expression: " + expr)
+end
+
+async fn main():
+    let win = new webview.Window({
+        "title": "E2E Async Test",
+        "width": 720,
+        "height": 520,
+        "visible": False,
+        "debug": True
+    })
+
+    let loaded = False
+    let pongReply = Null
+
+    win.onLoad(fn(url, ok):
+        if ok:
+            loaded = True
+        end
+    end)
+
+    win.onNavigate(fn(url):
+        if url.contains("blocked.invalid"):
+            return False
+        end
+        return True
+    end)
+
+    win.on("pong", fn(data):
+        pongReply = data
+    end)
+
+    win.bind("add", fn(a, b):
+        return a + b
+    end)
+
+    win.bind("asyncDouble", async fn(x):
+        await asyncio.sleep(20)
+        return x * 2
+    end)
+
+    win.bind("failSync", fn():
+        throw new ValueError("boom sync")
+    end)
+
+    win.bind("failAsync", async fn():
+        await asyncio.sleep(10)
+        throw new RuntimeError("boom async")
+    end)
+
+    win.onRequest("https://zera.local/*", fn(req):
+        return {
+            "status": 200,
+            "contentType": "application/json",
+            "body": json.encode({ "ok": True, "url": req["url"], "method": req["method"] })
+        }
+    end)
+
+    # 1. Await async WebView2 initialization
+    await win.ready()
+
+    # 2. Load HTML & verify page + title + eval Future
+    win.setHtml(`<!DOCTYPE html>
+<html>
+<head><title>Zera WebView Live</title></head>
+<body><h1>Ready</h1></body>
+</html>`)
+
+    await asyncio.sleep(100)
+    let mathRes = await win.eval("1 + 2 * 3")
+    assert.equal(mathRes, 7)
+
+    let pageTitle = await win.eval("document.title")
+    assert.equal(pageTitle, "Zera WebView Live")
+
+    let hasBridge = await win.eval("Boolean(window.zera && typeof window.zera.call === 'function')")
+    assert.isTrue(hasBridge)
+
+    # 3. Sync bind + complex data
+    win.exec("window.add(19, 23).then(v => { window.__syncRes = v; })")
+    let syncRes = await waitUntil(win, "window.__syncRes ?? null")
+    assert.equal(syncRes, 42)
+
+    # 4. Async Zera bind returning Future -> JS Promise
+    win.exec("window.zera.call('asyncDouble', 21).then(v => { window.__asyncRes = v; })")
+    let asyncRes = await waitUntil(win, "window.__asyncRes ?? null")
+    assert.equal(asyncRes, 42)
+
+    # 5. Sync & Async error propagation to JS Promise rejection
+    win.exec("window.failSync().catch(e => { window.__errSync = String(e); })")
+    let errSync = await waitUntil(win, "window.__errSync ?? null")
+    assert.isTrue(errSync.contains("boom sync"))
+
+    win.exec("window.failAsync().catch(e => { window.__errAsync = String(e); })")
+    let errAsync = await waitUntil(win, "window.__errAsync ?? null")
+    assert.isTrue(errAsync.contains("boom async"))
+
+    # 6. Bidirectional event bus (Zera <-> JS)
+    win.exec("window.zera.on('ping', d => { window.zera.emit('pong', { reply: d.n + 1 }); })")
+    await asyncio.sleep(30)
+    win.emit("ping", { "n": 99 })
+    let deadline = 0
+    while pongReply == Null and deadline < 3000:
+        await asyncio.sleep(20)
+        deadline += 20
+    end
+    assert.notNull(pongReply)
+    assert.equal(pongReply["reply"], 100)
+
+    # 7. Real request interception (`onRequest`)
+    win.exec("fetch('https://zera.local/api/health').then(r => r.json()).then(d => { window.__apiRes = d; }).catch(e => { window.__apiRes = { err: String(e) }; })")
+    let apiRes = await waitUntil(win, "window.__apiRes ?? null")
+    if apiRes.has("err"):
+        print("API interception error:", apiRes["err"])
+    end
+    assert.isTrue(apiRes.has("ok") and apiRes["ok"] == True)
+
+    # 8. Cancelable navigation (`onNavigate` returning False)
+    win.navigate("https://blocked.invalid/secret")
+    await asyncio.sleep(80)
+    let curTitle = await win.eval("document.title")
+    assert.equal(curTitle, "Zera WebView Live")
+
+    # 9. Advanced WebView2 controls: settings, mute, cookies, screenshot, PDF, clearBrowsingData
+    win.setStatusBar(False)
+    win.setAcceleratorKeys(False)
+    win.setMuted(True)
+    assert.isTrue(win.isMuted())
+    win.setMuted(False)
+    assert.isFalse(win.isMuted())
+
+    win.onNewWindow(fn(req): return False end)
+    win.onDownload(fn(dl): return False end)
+    win.onPermission(fn(req): return "deny" end)
+
+    win.setCookie({
+        "name": "zera_sid",
+        "value": "abc123",
+        "domain": "zera.local",
+        "path": "/"
+    })
+    let cks = await win.cookies("https://zera.local/")
+    assert.isTrue(cks.len() >= 1)
+    let foundCookie = False
+    for c in cks:
+        if c["name"] == "zera_sid" and c["value"] == "abc123":
+            foundCookie = True
+        end
+    end
+    assert.isTrue(foundCookie)
+    win.deleteCookies("zera_sid", "https://zera.local/")
+
+    let tmpShot = path.join("tests", "_e2e_shot.png")
+    let shotRes = await win.screenshot(tmpShot, "png")
+    assert.equal(shotRes, tmpShot)
+    assert.isTrue(fs.exists(tmpShot))
+    fs.remove(tmpShot)
+
+    let tmpPdf = path.join("tests", "_e2e_page.pdf")
+    let pdfOk = await win.printToPdf(tmpPdf)
+    assert.isTrue(pdfOk)
+    assert.isTrue(fs.exists(tmpPdf))
+    fs.remove(tmpPdf)
+
+    let cleared = await win.clearBrowsingData("cache")
+    assert.isTrue(cleared)
+
+    # 10. Close + await runAsync completes cleanly
+    let runFut = win.runAsync()
+    win.close()
+    await runFut
+    assert.isTrue(win.isClosed())
+    assert.isTrue(loaded)
+
+    print("Live WebView2 E2E tests passed cleanly!")
+end
+
+asyncio.run(main())

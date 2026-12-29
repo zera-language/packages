@@ -1,45 +1,62 @@
-CXX = g++
-ZERA_ROOT ?= $(if $(ZERA_HOME),$(ZERA_HOME),../../zera)
-ZERA_DIR := $(if $(wildcard ../../include/zera.h),../..,$(ZERA_ROOT))
-ZERA_INC ?= $(if $(ZERA_INCLUDE_DIR),$(ZERA_INCLUDE_DIR),$(ZERA_DIR)/include)
-ZERA_LIB ?= $(if $(ZERA_LIB_DIR),$(ZERA_LIB_DIR),$(ZERA_DIR)/build/bin)
-CXXFLAGS = -Wall -Wextra -std=c++14 -O2 -DZERA_SHARED -I"$(ZERA_INC)" -Isrc -Isrc/vendor
+# Build native _webview module for Zera
+
+CXX ?= g++
+ZERA_DIR ?= $(firstword $(wildcard ../../zera ../zera))
+ifeq ($(ZERA_DIR),)
+ZERA_DIR = ../../zera
+endif
+
+SRC_DIR = src
+BUILD_DIR = build
+SRCS = $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/wv_runtime.cpp $(SRC_DIR)/wv_window.cpp $(SRC_DIR)/wv_os_ui.cpp $(SRC_DIR)/_webview.cpp
+OBJS = $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(SRCS))
+
+CXXFLAGS_COMMON = -std=c++14 -O2 -Wall -Wextra -Wno-unused-parameter -DZERA_SHARED \
+                  -I"$(ZERA_DIR)/include" -I"$(SRC_DIR)" -I"$(SRC_DIR)/vendor"
 
 ifeq ($(OS),Windows_NT)
-OUT = _webview.dll
-CXXFLAGS += -DUNICODE -D_UNICODE
-LDFLAGS = -L"$(ZERA_LIB)" -lzera -lole32 -lshell32 -lshlwapi -luser32 -lversion -lcomdlg32 -ladvapi32 -ldwmapi -luuid
-MKDIR_BUILD = @if not exist build mkdir build 2>nul
-RM_BUILD = @if exist $(OUT) del /f /q $(OUT) & if exist build rmdir /s /q build
+  TARGET = _webview.dll
+  CXXFLAGS = $(CXXFLAGS_COMMON) -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN
+  LDFLAGS = -shared -static-libgcc -static-libstdc++ -L"$(ZERA_DIR)/build/bin" -lzera \
+            -lole32 -loleaut32 -luuid -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lgdi32 -ldwmapi -luser32
+  MKDIR = if not exist $(subst /,\,$(1)) mkdir $(subst /,\,$(1))
+  RM_RF = if exist $(subst /,\,$(1)) rmdir /S /Q $(subst /,\,$(1))
+  RM_F  = if exist $(subst /,\,$(1)) del /Q $(subst /,\,$(1))
 else
-CXXFLAGS += -fPIC
-UNAME_S := $(shell uname -s)
-ifeq ($(UNAME_S),Darwin)
-OUT = _webview.dylib
-LDFLAGS = -L"$(ZERA_LIB)" -lzera -framework WebKit -framework Cocoa -Wl,-rpath,"$(ZERA_LIB)"
-else
-OUT = _webview.so
-WEBKIT_FLAGS := $(shell pkg-config --cflags --libs webkit2gtk-4.0 gtk+-3.0 2>/dev/null)
-LDFLAGS = -L"$(ZERA_LIB)" -lzera $(if $(WEBKIT_FLAGS),$(WEBKIT_FLAGS),-lwebkit2gtk-4.0 -lgtk-3) -Wl,-rpath,'$(ZERA_LIB)'
+  UNAME_S := $(shell uname -s)
+  CXXFLAGS = $(CXXFLAGS_COMMON) -fPIC
+  ifeq ($(UNAME_S),Darwin)
+    TARGET = _webview.dylib
+    LDFLAGS = -dynamiclib -L"$(ZERA_DIR)/build/bin" -lzera -framework Cocoa -framework WebKit
+  else
+    TARGET = _webview.so
+    PKG_CFLAGS := $(shell pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --cflags gtk+-3.0 webkit2gtk-4.0)
+    PKG_LIBS   := $(shell pkg-config --libs gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --libs gtk+-3.0 webkit2gtk-4.0)
+    CXXFLAGS += $(PKG_CFLAGS)
+    LDFLAGS = -shared -L"$(ZERA_DIR)/build/bin" -lzera $(PKG_LIBS)
+  endif
+  MKDIR = mkdir -p $(1)
+  RM_RF = rm -rf $(1)
+  RM_F  = rm -f $(1)
 endif
-MKDIR_BUILD = @mkdir -p build
-RM_BUILD = @rm -rf $(OUT) build
-endif
-
-SRCS = src/_webview.cpp src/wv_impl.cpp src/wv_common.cpp src/wv_app.cpp \
-       src/wv_window.cpp src/wv_callbacks.cpp src/wv_dialogs.cpp src/wv_menu_tray.cpp
-OBJS = $(patsubst src/%.cpp,build/%.o,$(SRCS))
-
-all: $(OUT)
-
-build/%.o: src/%.cpp src/wv_common.h
-	$(MKDIR_BUILD)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-$(OUT): $(OBJS)
-	$(CXX) -shared $(OBJS) -o $@ $(LDFLAGS)
-
-clean:
-	$(RM_BUILD)
 
 .PHONY: all clean
+
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(CXX) -o $@ $(OBJS) $(LDFLAGS)
+
+# Upstream webview.h + WebView2 COM macros emit noisy third-party warnings; suppress only for wv_impl.cpp.
+$(BUILD_DIR)/wv_impl.o: $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/vendor/webview.h | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -w -c $< -o $@
+
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/wv_runtime.h | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD_DIR):
+	@$(call MKDIR,$(BUILD_DIR))
+
+clean:
+	@$(call RM_RF,$(BUILD_DIR))
+	@$(call RM_F,$(TARGET))

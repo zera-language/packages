@@ -1,0 +1,170 @@
+import "./native" as native
+
+class Menu:
+    init():
+        let info = native.menuCreate()
+        self._id = info["id"]
+        self._handle = info["handle"]
+        self._submenus = []
+    end
+
+    addItem(label, handler):
+        return native.menuAddItem(self._handle, label, handler)
+    end
+
+    addCheckItem(label, checked, handler):
+        return native.menuAddCheckItem(self._handle, label, checked, handler)
+    end
+
+    setChecked(itemId, checked):
+        native.menuSetChecked(self._handle, itemId, checked)
+        return self
+    end
+
+    addSeparator():
+        native.menuAddSeparator(self._handle)
+        return self
+    end
+
+    addSubmenu(label, submenu = Null):
+        let child = submenu
+        if child == Null:
+            child = new Menu()
+        end
+        self._submenus.append(child)
+        native.menuAddSubmenu(self._handle, label, child._handle)
+        return child
+    end
+
+    popup(window = Null):
+        if window == Null:
+            native.menuPopup(self._handle, Null)
+        else:
+            native.menuPopup(self._handle, window._handle)
+        end
+        return self
+    end
+
+    destroy():
+        native.menuDestroy(self._handle)
+        self._submenus = []
+    end
+end
+
+class Tray:
+    init(options = {}):
+        if options == Null:
+            options = {}
+        end
+        let info = native.trayCreate(options)
+        self._id = info["id"]
+        self._handle = info["handle"]
+        self._menu = Null
+    end
+
+    setIcon(path):
+        native.traySetIcon(self._handle, path)
+        return self
+    end
+
+    setTooltip(text):
+        native.traySetTooltip(self._handle, text)
+        return self
+    end
+
+    setMenu(menu):
+        self._menu = menu
+        if menu == Null:
+            native.traySetMenu(self._handle, Null)
+        else:
+            native.traySetMenu(self._handle, menu._handle)
+        end
+        return self
+    end
+
+    onClick(handler):
+        native.trayOnClick(self._handle, handler)
+        return self
+    end
+
+    notify(title, message):
+        native.trayNotify(self._handle, title, message)
+        return self
+    end
+
+    destroy():
+        native.trayDestroy(self._handle)
+        self._menu = Null
+    end
+end
+
+fn alert(title, message, window = Null):
+    if window == Null:
+        native.alert(title, message)
+    else:
+        native.alert(title, message, { "window": window._handle })
+    end
+end
+
+fn confirm(title, message, window = Null):
+    if window == Null:
+        return native.confirm(title, message)
+    end
+    return native.confirm(title, message, { "window": window._handle })
+end
+
+fn _normalizeDialogOpts(options):
+    if options == Null:
+        return {}
+    end
+    if !options.has("window") or options["window"] == Null:
+        return options
+    end
+    let copy = {}
+    if options.has("title"): copy["title"] = options["title"] end
+    if options.has("message"): copy["message"] = options["message"] end
+    if options.has("type"): copy["type"] = options["type"] end
+    if options.has("buttons"): copy["buttons"] = options["buttons"] end
+    if options.has("defaultName"): copy["defaultName"] = options["defaultName"] end
+    if options.has("defaultDir"): copy["defaultDir"] = options["defaultDir"] end
+    if options.has("filters"): copy["filters"] = options["filters"] end
+    if options.has("initial"): copy["initial"] = options["initial"] end
+    copy["window"] = options["window"]._handle
+    return copy
+end
+
+fn messageBox(options = {}):
+    return native.messageBox(_normalizeDialogOpts(options))
+end
+
+fn openFile(options = {}):
+    return native.openFile(_normalizeDialogOpts(options))
+end
+
+fn openFiles(options = {}):
+    return native.openFiles(_normalizeDialogOpts(options))
+end
+
+fn saveFile(options = {}):
+    return native.saveFile(_normalizeDialogOpts(options))
+end
+
+fn pickFolder(options = {}):
+    return native.pickFolder(_normalizeDialogOpts(options))
+end
+
+fn pickColor(options = {}):
+    return native.pickColor(_normalizeDialogOpts(options))
+end
+
+fn notify(title, body):
+    return native.notify(title, body)
+end
+
+fn requestSingleInstance(appId):
+    return native.requestSingleInstance(appId)
+end
+
+fn focusWindow(title):
+    return native.focusWindow(title)
+end

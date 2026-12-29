@@ -1,17 +1,25 @@
-# Zera WebView Package (`webview`)
+# Zera `webview` Package
 
-Comprehensive cross-platform desktop WebView framework for **Zera**, powered by Microsoft Edge **WebView2** on Windows, **WebKitGTK** on Linux, and **WebKit/Cocoa** on macOS.
+Cross-platform desktop WebView package for Zera featuring native Windows WebView2 (and WebKitGTK / Cocoa WebKit), deep `async` / `await` Event Loop integration, bidirectional JavaScript IPC, request interception, native OS dialogs, menus, and system tray support.
 
-## Installation & Build
+## Features
 
-```bash
-zpm install webview
-```
+- **`Window`-first OOP API**: Create windows directly via `new webview.Window(options)` or `webview.open(options)`.
+- **Native Zera `async` / `await` Integration**:
+  - `await win.ready()` resolves once the WebView engine finishes initialization.
+  - `await win.eval(js)` returns parsed Zera values (`Null`, `Bool`, `Int`, `Float`, `String`, `Array`, `Map`) via `Future`.
+  - `win.bind(name, fn)` seamlessly supports both synchronous `fn` and `async fn` handlers, propagating Zera exceptions as JS `Promise` rejections.
+  - `await win.runAsync()` / `await webview.runAsync()` run cleanly inside `asyncio.run(...)` without busy polling.
+- **Bidirectional Event Bus**: `win.emit(event, data)` / `win.on(event, fn)` paired with `window.zera.on(event, fn)` and `window.zera.emit(event, data)` in JavaScript.
+- **Request & Navigation Control**: `win.serveFolder(host, folder)`, `win.onRequest(pattern, handler)` returning `{ "status", "contentType", "body" }`, and cancelable `win.onNavigate(fn)`.
+- **Full WebView2 Capabilities**: `await win.screenshot(path)`, `await win.printToPdf(path)`, `await win.clearBrowsingData(kind)`, `await win.cookies(url)` / `setCookie` / `deleteCookies`, `setMuted` / `isMuted`, `setStatusBar`, `setAcceleratorKeys`, `userDataFolder`, `onNewWindow`, `onDownload`, and `onPermission`.
+- **Desktop Integration**: `webview.alert`, `webview.confirm`, `webview.messageBox`, `webview.openFile`, `webview.openFiles`, `webview.saveFile`, `webview.pickFolder`, `webview.pickColor`, `webview.Menu`, `webview.Tray`, `webview.notify`, `webview.requestSingleInstance`, `webview.focusWindow`.
 
-Or build locally:
+## Build
 
-```bash
-cd webview
+Requires MinGW-w64 `g++` (Windows) or `pkg-config` + `gtk+-3.0` / `webkit2gtk` (Linux) or Xcode Command Line Tools (macOS), alongside Zera's shared library (`libzera`):
+
+```sh
 make
 ```
 
@@ -20,60 +28,20 @@ make
 ```zera
 import webview
 
-let app = webview.createWindow({
-    "title": "Hello Zera",
-    "width": 900,
-    "height": 600,
+let win = new webview.Window({
+    "title": "My Zera App",
+    "width": 800,
+    "height": 540,
     "darkMode": True
 })
 
-app.window.bridge.expose("greet", fn(name):
-    return "Hello ${name} from Zera ${webview.version()}!"
-end)
-
-app.onReady(fn():
-    app.window.setHtml(`
-        <html>
-          <body style="font-family:sans-serif;padding:32px;background:#0f172a;color:#f8fafc">
-            <h1 id="out">Ready</h1>
-            <button onclick="run()">Greet</button>
-            <script>
-              async function run() {
-                document.getElementById("out").textContent = await zera.call("greet", "World");
-              }
-            </script>
-          </body>
-        </html>
-    `)
-end)
-
-app.run()
+win.setHtml("<h1>Hello from Zera</h1>")
+win.run()
 ```
 
-## Async Event Loop Integration (`asyncio`)
+## Testing
 
-Use `await app.runAsync()` to drive the native UI pump alongside Zera's `asyncio` timers and background tasks:
-
-```zera
-import asyncio
-import webview
-
-let app = webview.createWindow({ "title": "Async UI" })
-
-async fn main():
-    app.onReady(fn():
-        app.window.setHtml("<h1>Running with asyncio!</h1>")
-    end)
-    await app.runAsync()
-end
-
-asyncio.run(main)
+```sh
+zera tests/test_unit.zera
+zera tests/test_e2e.zera
 ```
-
-## Public API Summary
-
-- **App (`webview.createWindow(options)`)**: `window`, `bridge`, `createWindow()`, `windows()`, `onReady()`, `onBeforeQuit()`, `onAllClosed()`, `onError()`, `run()`, `runAsync()`, `tick()`, `quit()`.
-- **Window**: `setTitle/title`, `setSize/size`, `setPosition/position`, `center`, `minimize`, `maximize`, `restore`, `show`, `hide`, `focus`, `close`, `isMaximized`, `isMinimized`, `isVisible`, `isFocused`, `isFullscreen`, `isAlwaysOnTop`, `isLoaded`, `isClosed`, `setResizable`, `setMinSize`, `setMaxSize`, `setFullscreen`, `setAlwaysOnTop`, `setOpacity`, `setBackgroundColor`, `setDarkTitleBar`, `setIcon`, `startDragging`, `flash`, `screenSize`, `availableScreenSize`, `setVirtualHost`, `navigate`, `setHtml`, `eval`, `initScript`, `reload`, `goBack`, `goForward`, `canGoBack`, `canGoForward`, `setZoom/zoom`, `openDevTools`, `url`, `setContextMenuEnabled`, `popupMenu`, `setUserAgent`, `clearCache`, `clearCookies`, `print`, `expose`, `emit`, and event hooks (`onClose`, `onMove`, `onResize`, `onFocus`, `onBlur`, `onMaximize`, `onMinimize`, `onRestore`, `onNavigate`, `onTitleChange`, `onLoad`).
-- **Bridge (`win.bridge`)**: `expose(name, fn)`, `unexpose(name)`, `on(channel, fn)`, `off(channel)`, `emit(channel, data)`, `callJs(fnName, args)`. Frontend JS exposes `window.zera.call`, `window.zera.invoke`, `window.zera.on`, `window.zera.off`, `window.zera.emit`, `window.zera.startDragging`.
-- **Dialogs**: `showMessageBox`, `showOpenFileDialog`, `showSaveFileDialog`, `showOpenFolderDialog`, `showColorPicker`.
-- **Menus, Tray & Notifications**: `Menu`, `Tray`, `Notification`, `createMenu()`, `createTray()`, `notify()`, `registerProtocol()`, `unregisterProtocol()`.

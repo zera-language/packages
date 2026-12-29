@@ -1,0 +1,36 @@
+import webview
+
+let win = new webview.Window({
+    "title": "Hello Zera WebView",
+    "width": 720,
+    "height": 460,
+    "darkMode": True
+})
+
+win.bind("greet", fn(name):
+    return "Hello, " + name + " from Zera!"
+end)
+
+win.setHtml(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hello Zera</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; display: grid; place-items: center; height: 100vh; margin: 0; }
+  .card { background: #1f2937; padding: 28px 34px; border-radius: 14px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+  button { background: #38bdf8; color: #0f172a; border: 0; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Zera Desktop App</h1>
+    <p id="msg">Click to invoke bound Zera function</p>
+    <button onclick="window.zera.call('greet', 'Developer').then(r => document.getElementById('msg').textContent = r)">
+      Call Zera
+    </button>
+  </div>
+</body>
+</html>`)
+
+win.run()

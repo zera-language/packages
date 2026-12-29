@@ -1,1155 +1,2777 @@
-#include "wv_common.h"
+#include "wv_runtime.h"
 
-struct WvBindData {
-    int winId;
-    zeraVM* vm;
-    std::string name;
+#ifdef _WIN32
+#include <commctrl.h>
+#include <dwmapi.h>
+#include <ole2.h>
+#include <shlwapi.h>
+#include <windowsx.h>
+#include "vendor/WebView2.h"
+#endif
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+
+namespace zwv {
+
+#ifdef _WIN32
+
+// Lightweight COM adapter matching Win32/WebView2 2-arg Invoke signatures.
+template <typename Interface, typename Arg1, typename Arg2, typename Fn>
+class W2Callback final : public Interface {
+public:
+    W2Callback(const IID& iid, Fn fn)
+        : iid_(iid), fn_(std::move(fn)), ref_(1) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, iid_)) {
+            *ppv = static_cast<Interface*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = --ref_;
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(Arg1 a, Arg2 b) override {
+        return fn_(a, b);
+    }
+
+private:
+    IID                iid_;
+    Fn                 fn_;
+    std::atomic<ULONG> ref_;
 };
 
-struct WvNavDispatchData {
-    int winId;
-    bool isLoad;
-    std::string url;
+template <typename Interface, typename Arg1, typename Arg2, typename Fn>
+static Interface* makeW2Callback(const IID& iid, Fn fn) {
+    return new W2Callback<Interface, Arg1, Arg2, Fn>(iid, std::move(fn));
+}
+
+template <typename Interface, typename Arg1, typename Fn>
+class W1Callback final : public Interface {
+public:
+    W1Callback(const IID& iid, Fn fn)
+        : iid_(iid), fn_(std::move(fn)), ref_(1) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, iid_)) {
+            *ppv = static_cast<Interface*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++ref_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = --ref_;
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(Arg1 a) override {
+        return fn_(a);
+    }
+
+private:
+    IID                iid_;
+    Fn                 fn_;
+    std::atomic<ULONG> ref_;
 };
 
-static std::mutex g_wvBindMutex;
-static std::vector<WvBindData*> g_wvBindRecords;
-
-static void wv_dispatchNavOrLoad(webview_t w, void* arg) {
-    (void)w;
-    WvNavDispatchData* d = (WvNavDispatchData*)arg;
-    WvWindowContext* ctx = NULL;
-    {
-        std::lock_guard<std::mutex> lock(g_wvCtxMutex);
-        auto it = g_wvContexts.find(d->winId);
-        if (it != g_wvContexts.end() && it->second && !it->second->destroyed) {
-            ctx = it->second;
-        }
-    }
-    if (ctx != NULL) {
-        int pin = d->isLoad ? ctx->loadPin : ctx->navigatePin;
-        wv_invokeStr(ctx, pin, d->url.c_str());
-    }
-    delete d;
+template <typename Interface, typename Arg1, typename Fn>
+static Interface* makeW1Callback(const IID& iid, Fn fn) {
+    return new W1Callback<Interface, Arg1, Fn>(iid, std::move(fn));
 }
 
-static void wv_bindHandler(const char* seq, const char* req, void* arg) {
-    WvBindData* bd = (WvBindData*)arg;
-    if (bd == NULL) return;
-
-    WvWindowContext* ctx = NULL;
-    {
-        std::lock_guard<std::mutex> lock(g_wvCtxMutex);
-        auto it = g_wvContexts.find(bd->winId);
-        if (it == g_wvContexts.end() || it->second == NULL ||
-            it->second->destroyed || it->second->wv == NULL) {
-            return;
-        }
-        ctx = it->second;
+static std::string permissionKindToStr(COREWEBVIEW2_PERMISSION_KIND k) {
+    switch (k) {
+        case COREWEBVIEW2_PERMISSION_KIND_MICROPHONE:                   return "microphone";
+        case COREWEBVIEW2_PERMISSION_KIND_CAMERA:                       return "camera";
+        case COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION:                  return "geolocation";
+        case COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS:                return "notifications";
+        case COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS:                return "sensors";
+        case COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ:               return "clipboard";
+        case COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS: return "downloads";
+        case COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE:              return "files";
+        case COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY:                     return "autoplay";
+        case COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS:                  return "fonts";
+        case COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES: return "midi";
+        case COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT:            return "windowManagement";
+        case COREWEBVIEW2_PERMISSION_KIND_PERSISTENT_STORAGE:           return "persistentStorage";
+        default:                                                        return "unknown";
     }
-
-    if (ctx->dispatcherPin < 0) {
-        webview_return(ctx->wv, seq, 0, "null");
-        return;
-    }
-
-    zeraVM* vm = bd->vm;
-    zeraValue dispFn = zera_getPinnedValue(vm, ctx->dispatcherPin);
-    if (zera_isNull(dispFn) || !zera_isCallable(dispFn)) {
-        webview_return(ctx->wv, seq, 0, "null");
-        return;
-    }
-
-    zera_push(vm, dispFn);
-    zeraValue vName = zera_valCString(vm, bd->name.c_str());
-    zera_push(vm, vName);
-    zeraValue vReq = zera_valCString(vm, req != NULL ? req : "[]");
-    zera_push(vm, vReq);
-
-    zeraValue callArgs[2] = { vName, vReq };
-    zeraValue ret = zera_valNull();
-    bool ok = zera_callFromC(vm, dispFn, 2, callArgs, &ret);
-    std::string resultJson = ok ? wv_valueToJson(vm, ret) : "null";
-
-    zera_pop(vm); // vReq
-    zera_pop(vm); // vName
-    zera_pop(vm); // dispFn
-
-    {
-        std::lock_guard<std::mutex> lock(g_wvCtxMutex);
-        auto it = g_wvContexts.find(bd->winId);
-        if (it == g_wvContexts.end() || it->second == NULL ||
-            it->second->destroyed || it->second->wv == NULL) {
-            return;
-        }
-        ctx = it->second;
-    }
-    webview_return(ctx->wv, seq, 0, resultJson.c_str());
 }
 
-void wv_destroyWindowContext(WvWindowContext* ctx) {
-    if (ctx == NULL || ctx->destroyed) return;
-    ctx->destroyed = true;
-    int id = ctx->id;
+// ---------- Win32 Style / State Helpers ----------
 
-#ifdef _WIN32
-    wv_pumpMessages();
-    wv_detachNavCompleted(ctx);
-#endif
+static constexpr UINT_PTR kSubclassId = 0x5A575601u;
 
-    if (ctx->wv != NULL) {
-        webview_destroy(ctx->wv);
-        ctx->wv = NULL;
-    }
-
-#ifdef _WIN32
-    if (ctx->lastIconSmall != NULL) {
-        if (ctx->lastIconBig == ctx->lastIconSmall) ctx->lastIconBig = NULL;
-        DestroyIcon(ctx->lastIconSmall);
-        ctx->lastIconSmall = NULL;
-    }
-    if (ctx->lastIconBig != NULL) {
-        DestroyIcon(ctx->lastIconBig);
-        ctx->lastIconBig = NULL;
-    }
-#endif
-
-    wv_clearPin(ctx->vm, &ctx->dispatcherPin);
-    wv_clearPin(ctx->vm, &ctx->closePin);
-    wv_clearPin(ctx->vm, &ctx->errorPin);
-    wv_clearPin(ctx->vm, &ctx->movePin);
-    wv_clearPin(ctx->vm, &ctx->resizePin);
-    wv_clearPin(ctx->vm, &ctx->focusPin);
-    wv_clearPin(ctx->vm, &ctx->blurPin);
-    wv_clearPin(ctx->vm, &ctx->maximizePin);
-    wv_clearPin(ctx->vm, &ctx->minimizePin);
-    wv_clearPin(ctx->vm, &ctx->restorePin);
-    wv_clearPin(ctx->vm, &ctx->navigatePin);
-    wv_clearPin(ctx->vm, &ctx->titlePin);
-    wv_clearPin(ctx->vm, &ctx->loadPin);
-
-    wv_releaseWindowMenuItems(ctx->vm, ctx->menuItemIds);
-    ctx->menuItemIds.clear();
-
-    bool isEmpty = false;
-    {
-        std::lock_guard<std::mutex> lock(g_wvCtxMutex);
-        g_wvContexts.erase(id);
-        isEmpty = g_wvContexts.empty();
-    }
-
-#ifdef _WIN32
-    if (isEmpty) PostQuitMessage(0);
-#else
-    (void)isEmpty;
-#endif
-}
-
-static zeraValue wv_pairArray(zeraVM* vm, int a, int b) {
-    zeraValue arr = zera_valArray(vm);
-    zera_push(vm, arr);
-    zera_arrayAppend(vm, arr, zera_valInt(vm, a));
-    zera_arrayAppend(vm, arr, zera_valInt(vm, b));
-    zera_pop(vm);
-    return arr;
-}
-
-static bool wv_windowCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    const char* title = zera_asCString(args[0]);
-    if (title == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "Window title must be a string.");
-
-    int width      = zera_isNumber(args[1])  ? (int)zera_asNumber(args[1])  : 1024;
-    int height     = zera_isNumber(args[2])  ? (int)zera_asNumber(args[2])  : 768;
-    int posX       = zera_isNumber(args[3])  ? (int)zera_asNumber(args[3])  : -1;
-    int posY       = zera_isNumber(args[4])  ? (int)zera_asNumber(args[4])  : -1;
-    bool frameless = zera_asBool(args[5]);
-    bool resizable = zera_asBool(args[6]);
-    int minW       = zera_isNumber(args[7])  ? (int)zera_asNumber(args[7])  : 0;
-    int minH       = zera_isNumber(args[8])  ? (int)zera_asNumber(args[8])  : 0;
-    int maxW       = zera_isNumber(args[9])  ? (int)zera_asNumber(args[9])  : 0;
-    int maxH       = zera_isNumber(args[10]) ? (int)zera_asNumber(args[10]) : 0;
-    bool debug     = zera_asBool(args[11]);
-
-    webview_t wv = webview_create(debug ? 1 : 0, NULL);
-    if (wv == NULL) {
-        return zera_throwError(vm, ZERA_ERR_RUNTIME,
-            "Failed to initialize native WebView window (ensure WebView2 Runtime is installed).");
-    }
-
-    auto* ctx = new WvWindowContext();
-    ctx->id = g_wvNextWinId++;
-    ctx->vm = vm;
-    ctx->wv = wv;
-    ctx->isFrameless = frameless;
-
-#ifdef _WIN32
-    wv_pumpMessages();
-    HWND hwnd = wv_getHwnd(wv);
-    if (hwnd != NULL) {
-        int fw = width > 0 ? width : 800;
-        int fh = height > 0 ? height : 600;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);
-        int tx = posX;
-        int ty = posY;
-        if (tx < 0 || ty < 0) {
-            tx = std::max(0, (GetSystemMetrics(SM_CXSCREEN) - fw) / 2);
-            ty = std::max(0, (GetSystemMetrics(SM_CYSCREEN) - fh) / 2);
+static bool wildcardMatch(const std::string& pattern, const std::string& text) {
+    if (pattern.empty() || pattern == "*") return true;
+    size_t p = 0, t = 0, starP = std::string::npos, starT = 0;
+    while (t < text.size()) {
+        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+            p++;
+            t++;
+        } else if (p < pattern.size() && pattern[p] == '*') {
+            starP = p++;
+            starT = t;
+        } else if (starP != std::string::npos) {
+            p = starP + 1;
+            t = ++starT;
+        } else {
+            return false;
         }
-        SetWindowPos(hwnd, NULL, tx, ty, fw, fh, SWP_NOZORDER | SWP_SHOWWINDOW);
-        UpdateWindow(hwnd);
-        SetForegroundWindow(hwnd);
-        SetFocus(hwnd);
-        wv_pumpMessages();
     }
-#endif
+    while (p < pattern.size() && pattern[p] == '*') p++;
+    return p == pattern.size();
+}
 
-    webview_set_title(wv, title);
-    webview_set_size(wv, width, height, resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+static void applyDarkMode(HWND hwnd, bool enabled) {
+    if (!hwnd) return;
+    BOOL val = enabled ? TRUE : FALSE;
+    // DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Windows 10 2004+/11, 19 on 1903/1909).
+    if (FAILED(DwmSetWindowAttribute(hwnd, 20, &val, sizeof(val)))) {
+        DwmSetWindowAttribute(hwnd, 19, &val, sizeof(val));
+    }
+}
 
+static void applyFrameless(HWND hwnd, bool frameless, bool resizable) {
+    if (!hwnd) return;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     if (frameless) {
-#ifdef _WIN32
-        HWND hwndF = wv_getHwnd(wv);
-        if (hwndF != NULL) {
-            wv_hookWindowProc(ctx);
-            LONG style = GetWindowLongW(hwndF, GWL_STYLE);
-            style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
-            SetWindowLongW(hwndF, GWL_STYLE, style);
-            RECT wr{};
-            GetWindowRect(hwndF, &wr);
-            SetWindowPos(hwndF, NULL, 0, 0, wr.right - wr.left, wr.bottom - wr.top,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            wv_pumpMessages();
-            MARGINS margins = { -1, -1, -1, -1 };
-            DwmExtendFrameIntoClientArea(hwndF, &margins);
-            RECT cr{};
-            GetClientRect(hwndF, &cr);
-            if (ctx->originalWndproc != NULL) {
-                CallWindowProcW(ctx->originalWndproc, hwndF, WM_SIZE, SIZE_RESTORED,
-                                MAKELPARAM(cr.right, cr.bottom));
-            }
-            wv_pumpMessages();
-        }
-#elif defined(__linux__)
-        GtkWidget* gw = GTK_WIDGET(webview_get_window(wv));
-        if (!gtk_widget_get_realized(gw)) gtk_widget_realize(gw);
-        gtk_window_set_decorated(GTK_WINDOW(gw), FALSE);
-#endif
-    }
-
-    if (minW > 0 && minH > 0) webview_set_size(wv, minW, minH, WEBVIEW_HINT_MIN);
-    if (maxW > 0 && maxH > 0) webview_set_size(wv, maxW, maxH, WEBVIEW_HINT_MAX);
-
-    {
-        std::lock_guard<std::mutex> lock(g_wvCtxMutex);
-        g_wvContexts[ctx->id] = ctx;
-    }
-    wv_hookWindowProc(ctx);
-
-    *out = zera_valHandle(vm, ctx, "webview.Window", wv_windowFinalizer);
-    return true;
-}
-
-static bool wv_windowDestroy(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    if (hwnd != NULL) ShowWindow(hwnd, SW_HIDE);
-#endif
-    if (g_wvActiveRunId == ctx->id) {
-        ctx->deferredDestroy = true;
-        webview_terminate(ctx->wv);
-        *out = zera_valNull();
-        return true;
-    }
-    wv_destroyWindowContext(ctx);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetVirtualHostMapping(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* host = zera_asCString(args[1]);
-    const char* folder = zera_asCString(args[2]);
-    if (host == NULL || folder == NULL) {
-        return zera_throwError(vm, ZERA_ERR_TYPE, "host and folder must be strings.");
-    }
-#ifdef _WIN32
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2* wv2 = NULL;
-        if (SUCCEEDED(ctrl->get_CoreWebView2(&wv2)) && wv2 != NULL) {
-            static const IID localIID3 = {0xA0D6DF20,0x3B92,0x416D,{0xAA,0x0C,0x43,0x7A,0x9C,0x72,0x78,0x57}};
-            ICoreWebView2_3* wv3 = NULL;
-            if (SUCCEEDED(wv2->QueryInterface(localIID3, (void**)&wv3)) && wv3 != NULL) {
-                HRESULT hr = wv3->SetVirtualHostNameToFolderMapping(
-                    wv_utf8ToWide(host).c_str(), wv_utf8ToWide(folder).c_str(),
-                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
-                wv3->Release();
-                wv2->Release();
-                *out = zera_valBool(SUCCEEDED(hr));
-                return true;
-            }
-            wv2->Release();
+        style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+        style |= WS_POPUP;
+    } else {
+        style &= ~WS_POPUP;
+        style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        if (resizable) {
+            style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
+        } else {
+            style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
         }
     }
-#endif
-    *out = zera_valBool(false);
-    return true;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 }
 
-static bool wv_windowSetTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* title = zera_asCString(args[1]);
-    if (title == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "title must be a string.");
-#ifdef _WIN32
-    wv_pumpMessages();
-#endif
-    webview_set_title(ctx->wv, title);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowGetTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    int len = GetWindowTextLengthW(hwnd);
-    if (len <= 0) { *out = zera_valCString(vm, ""); return true; }
-    std::wstring buf((size_t)(len + 1), L'\0');
-    GetWindowTextW(hwnd, &buf[0], len + 1);
-    *out = zera_valCString(vm, wv_wideToUtf8(buf.c_str()).c_str());
-#elif defined(__linux__)
-    const gchar* t = gtk_window_get_title(GTK_WINDOW(webview_get_window(ctx->wv)));
-    *out = zera_valCString(vm, t ? t : "");
-#else
-    *out = zera_valCString(vm, "");
-#endif
-    return true;
-}
-
-static bool wv_windowSetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    if (!zera_isNumber(args[1]) || !zera_isNumber(args[2])) {
-        return zera_throwError(vm, ZERA_ERR_TYPE, "width and height must be numbers.");
+static void applyResizable(HWND hwnd, bool resizable, bool frameless) {
+    if (!hwnd || frameless) return;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    if (resizable) {
+        style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
+    } else {
+        style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
     }
-#ifdef _WIN32
-    wv_pumpMessages();
-#endif
-    webview_set_size(ctx->wv, (int)zera_asNumber(args[1]), (int)zera_asNumber(args[2]), WEBVIEW_HINT_NONE);
-    *out = zera_valNull();
-    return true;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 }
 
-static bool wv_windowGetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    int w = 0, h = 0;
-#ifdef _WIN32
-    RECT r{};
-    GetClientRect(wv_getHwnd(ctx->wv), &r);
-    w = (int)(r.right - r.left);
-    h = (int)(r.bottom - r.top);
-#elif defined(__linux__)
-    gtk_window_get_size(GTK_WINDOW(webview_get_window(ctx->wv)), &w, &h);
-#endif
-    *out = wv_pairArray(vm, w, h);
-    return true;
+static void applyAlwaysOnTop(HWND hwnd, bool onTop) {
+    if (!hwnd) return;
+    SetWindowPos(hwnd, onTop ? HWND_TOPMOST : HWND_NOTOPMOST,
+                 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
-static bool wv_windowSetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    if (!zera_isNumber(args[1]) || !zera_isNumber(args[2])) {
-        return zera_throwError(vm, ZERA_ERR_TYPE, "x and y must be numbers.");
-    }
-#ifdef _WIN32
-    wv_pumpMessages();
-    SetWindowPos(wv_getHwnd(ctx->wv), NULL,
-                 (int)zera_asNumber(args[1]), (int)zera_asNumber(args[2]),
-                 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-#elif defined(__linux__)
-    gtk_window_move(GTK_WINDOW(webview_get_window(ctx->wv)),
-                    (int)zera_asNumber(args[1]), (int)zera_asNumber(args[2]));
-#endif
-    *out = zera_valNull();
-    return true;
-}
+static void applyFullscreen(WinEntry* e, bool enable) {
+    if (!e || !e->hwnd || e->fullscreen == enable) return;
+    if (enable) {
+        e->savedStyle = static_cast<DWORD>(GetWindowLongPtrW(e->hwnd, GWL_STYLE));
+        e->savedExStyle = static_cast<DWORD>(GetWindowLongPtrW(e->hwnd, GWL_EXSTYLE));
+        GetWindowRect(e->hwnd, &e->savedRect);
 
-static bool wv_windowGetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    int x = 0, y = 0;
-#ifdef _WIN32
-    RECT r{};
-    GetWindowRect(wv_getHwnd(ctx->wv), &r);
-    x = (int)r.left;
-    y = (int)r.top;
-#elif defined(__linux__)
-    gtk_window_get_position(GTK_WINDOW(webview_get_window(ctx->wv)), &x, &y);
-#endif
-    *out = wv_pairArray(vm, x, y);
-    return true;
-}
-
-static bool wv_windowMinimize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    ctx->lastSizeType = SIZE_MINIMIZED;
-    ShowWindow(wv_getHwnd(ctx->wv), SW_MINIMIZE);
-    wv_invoke0(ctx, ctx->minimizePin);
-#elif defined(__linux__)
-    gtk_window_iconify(GTK_WINDOW(webview_get_window(ctx->wv)));
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowMaximize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    ctx->lastSizeType = SIZE_MAXIMIZED;
-    ShowWindow(wv_getHwnd(ctx->wv), SW_MAXIMIZE);
-    wv_invoke0(ctx, ctx->maximizePin);
-#elif defined(__linux__)
-    gtk_window_maximize(GTK_WINDOW(webview_get_window(ctx->wv)));
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowRestore(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    ctx->lastSizeType = SIZE_RESTORED;
-    ShowWindow(wv_getHwnd(ctx->wv), SW_RESTORE);
-    wv_invoke0(ctx, ctx->restorePin);
-#elif defined(__linux__)
-    GtkWindow* gw = GTK_WINDOW(webview_get_window(ctx->wv));
-    gtk_window_unfullscreen(gw);
-    gtk_window_unmaximize(gw);
-    gtk_window_present(gw);
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowHide(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    ShowWindow(wv_getHwnd(ctx->wv), SW_HIDE);
-#elif defined(__linux__)
-    gtk_widget_hide(GTK_WIDGET(webview_get_window(ctx->wv)));
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowShow(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    ShowWindow(wv_getHwnd(ctx->wv), SW_SHOW);
-#elif defined(__linux__)
-    gtk_widget_show(GTK_WIDGET(webview_get_window(ctx->wv)));
-    gtk_window_present(GTK_WINDOW(webview_get_window(ctx->wv)));
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowFocus(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    SetFocus(wv_getHwnd(ctx->wv));
-#elif defined(__linux__)
-    gtk_window_present(GTK_WINDOW(webview_get_window(ctx->wv)));
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowIsMaximized(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    *out = zera_valBool(IsZoomed(wv_getHwnd(ctx->wv)) != 0);
-#else
-    *out = zera_valBool(false);
-#endif
-    return true;
-}
-
-static bool wv_windowIsMinimized(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    *out = zera_valBool(IsIconic(wv_getHwnd(ctx->wv)) != 0);
-#else
-    *out = zera_valBool(false);
-#endif
-    return true;
-}
-
-static bool wv_windowIsVisible(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    *out = zera_valBool(IsWindowVisible(wv_getHwnd(ctx->wv)) != 0);
-#elif defined(__linux__)
-    *out = zera_valBool(gtk_widget_get_visible(GTK_WIDGET(webview_get_window(ctx->wv))) != 0);
-#else
-    *out = zera_valBool(true);
-#endif
-    return true;
-}
-
-static bool wv_windowIsFocused(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    HWND fg = GetForegroundWindow();
-    *out = zera_valBool(hwnd != NULL && fg != NULL && (fg == hwnd || IsChild(hwnd, fg)));
-#elif defined(__linux__)
-    *out = zera_valBool(gtk_window_is_active(GTK_WINDOW(webview_get_window(ctx->wv))) != 0);
-#else
-    *out = zera_valBool(false);
-#endif
-    return true;
-}
-
-static bool wv_windowSetResizable(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    bool resizable = zera_asBool(args[1]);
-#ifdef _WIN32
-    wv_pumpMessages();
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    LONG style = GetWindowLongW(hwnd, GWL_STYLE);
-    if (resizable) style |= WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-    else style &= ~(WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
-    SetWindowLongW(hwnd, GWL_STYLE, style);
-    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-#elif defined(__linux__)
-    gtk_window_set_resizable(GTK_WINDOW(webview_get_window(ctx->wv)), resizable ? TRUE : FALSE);
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetMinSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    webview_set_size(ctx->wv, (int)zera_asNumber(args[1]), (int)zera_asNumber(args[2]), WEBVIEW_HINT_MIN);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetMaxSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    webview_set_size(ctx->wv, (int)zera_asNumber(args[1]), (int)zera_asNumber(args[2]), WEBVIEW_HINT_MAX);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetBackgroundColor(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2Controller2* ctrl2 = NULL;
-        static const IID localIID2 = {0xc979903e,0xd4ca,0x4228,{0x92,0xeb,0x47,0xee,0x3f,0xa9,0x6e,0xab}};
-        if (SUCCEEDED(ctrl->QueryInterface(localIID2, (void**)&ctrl2)) && ctrl2 != NULL) {
-            COREWEBVIEW2_COLOR color{};
-            color.R = (BYTE)zera_asNumber(args[1]);
-            color.G = (BYTE)zera_asNumber(args[2]);
-            color.B = (BYTE)zera_asNumber(args[3]);
-            color.A = (BYTE)zera_asNumber(args[4]);
-            ctrl2->put_DefaultBackgroundColor(color);
-            ctrl2->Release();
-        }
-    }
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetDarkMode(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    BOOL dark = zera_asBool(args[1]) ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
-    DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
-    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    RedrawWindow(hwnd, NULL, NULL, RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetFullscreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    bool fs = zera_asBool(args[1]);
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    if (fs && !ctx->isFullscreen) {
-        ctx->savedPlacement.length = sizeof(WINDOWPLACEMENT);
-        GetWindowPlacement(hwnd, &ctx->savedPlacement);
-        ctx->savedStyle = GetWindowLongW(hwnd, GWL_STYLE);
-        ctx->savedExStyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        HMONITOR mon = MonitorFromWindow(e->hwnd, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi{};
-        mi.cbSize = sizeof(MONITORINFO);
+        mi.cbSize = sizeof(mi);
         GetMonitorInfoW(mon, &mi);
-        SetWindowLongW(hwnd, GWL_STYLE, ctx->savedStyle & ~(WS_CAPTION | WS_THICKFRAME));
-        SetWindowLongW(hwnd, GWL_EXSTYLE, ctx->savedExStyle & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE));
-        SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+
+        SetWindowLongPtrW(e->hwnd, GWL_STYLE,
+                          (e->savedStyle & ~(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP);
+        SetWindowPos(e->hwnd, HWND_TOP,
+                     mi.rcMonitor.left, mi.rcMonitor.top,
                      mi.rcMonitor.right - mi.rcMonitor.left,
                      mi.rcMonitor.bottom - mi.rcMonitor.top,
-                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-        ctx->isFullscreen = true;
-    } else if (!fs && ctx->isFullscreen) {
-        SetWindowLongW(hwnd, GWL_STYLE, ctx->savedStyle);
-        SetWindowLongW(hwnd, GWL_EXSTYLE, ctx->savedExStyle);
-        SetWindowPlacement(hwnd, &ctx->savedPlacement);
-        SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-        ctx->isFullscreen = false;
+                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        e->fullscreen = true;
+    } else {
+        SetWindowLongPtrW(e->hwnd, GWL_STYLE, e->savedStyle);
+        SetWindowLongPtrW(e->hwnd, GWL_EXSTYLE, e->savedExStyle);
+        SetWindowPos(e->hwnd, nullptr,
+                     e->savedRect.left, e->savedRect.top,
+                     e->savedRect.right - e->savedRect.left,
+                     e->savedRect.bottom - e->savedRect.top,
+                     SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        e->fullscreen = false;
     }
-#elif defined(__linux__)
-    GtkWindow* gw = GTK_WINDOW(webview_get_window(ctx->wv));
-    if (fs) gtk_window_fullscreen(gw);
-    else gtk_window_unfullscreen(gw);
-    ctx->isFullscreen = fs;
-#endif
-    *out = zera_valNull();
-    return true;
 }
 
-static bool wv_windowIsFullscreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    *out = zera_valBool(ctx->isFullscreen);
-    return true;
+static void centerOnScreen(HWND hwnd) {
+    if (!hwnd) return;
+    RECT wr{};
+    GetWindowRect(hwnd, &wr);
+    int w = wr.right - wr.left;
+    int h = wr.bottom - wr.top;
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(mon, &mi);
+    int wx = mi.rcWork.left + ((mi.rcWork.right - mi.rcWork.left) - w) / 2;
+    int wy = mi.rcWork.top + ((mi.rcWork.bottom - mi.rcWork.top) - h) / 2;
+    SetWindowPos(hwnd, nullptr, wx, wy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-static bool wv_windowSetAlwaysOnTop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
+static LRESULT CALLBACK wvSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                       UINT_PTR /*uIdSubclass*/, DWORD_PTR dwRefData) {
+    int64_t winId = static_cast<int64_t>(dwRefData);
+    WinEntry* e = wvFindWindow(winId);
+    if (!e || e->closed) {
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    zeraVM* vm = rt().vm;
+    switch (msg) {
+        case WM_GETMINMAXINFO: {
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (e->minWidth > 0) mmi->ptMinTrackSize.x = e->minWidth;
+            if (e->minHeight > 0) mmi->ptMinTrackSize.y = e->minHeight;
+            if (e->maxWidth > 0) mmi->ptMaxTrackSize.x = e->maxWidth;
+            if (e->maxHeight > 0) mmi->ptMaxTrackSize.y = e->maxHeight;
+            return 0;
+        }
+        case WM_MOVE: {
+            if (vm && e->onMovePin >= 0) {
+                RECT rc{};
+                GetWindowRect(hwnd, &rc);
+                zeraValue args[2] = { zera_valInt(vm, rc.left), zera_valInt(vm, rc.top) };
+                wvCallPin(vm, e->onMovePin, 2, args);
+            }
+            break;
+        }
+        case WM_SIZE: {
+            int w = LOWORD(lParam);
+            int h = HIWORD(lParam);
+            e->width = w;
+            e->height = h;
+            if (vm) {
+                if (wParam == SIZE_MAXIMIZED && e->onMaximizePin >= 0) {
+                    wvCallPin(vm, e->onMaximizePin, 0, nullptr);
+                } else if (wParam == SIZE_MINIMIZED && e->onMinimizePin >= 0) {
+                    wvCallPin(vm, e->onMinimizePin, 0, nullptr);
+                } else if (wParam == SIZE_RESTORED && e->onRestorePin >= 0) {
+                    wvCallPin(vm, e->onRestorePin, 0, nullptr);
+                }
+                if (e->onResizePin >= 0 && wParam != SIZE_MINIMIZED) {
+                    zeraValue args[2] = { zera_valInt(vm, w), zera_valInt(vm, h) };
+                    wvCallPin(vm, e->onResizePin, 2, args);
+                }
+            }
+            break;
+        }
+        case WM_SETFOCUS:
+            if (vm && e->onFocusPin >= 0) wvCallPin(vm, e->onFocusPin, 0, nullptr);
+            break;
+        case WM_KILLFOCUS:
+            if (vm && e->onBlurPin >= 0) wvCallPin(vm, e->onBlurPin, 0, nullptr);
+            break;
+        case WM_CLOSE: {
+            if (vm && e->onClosePin >= 0) {
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, e->onClosePin, 0, nullptr, &res);
+                if (zera_isBool(res) && !zera_asBool(res)) {
+                    return 0; // Cancelled by Zera handler.
+                }
+            }
+            e->deferredDestroy = true;
+            return 0;
+        }
+        case WM_NCDESTROY: {
+            RemoveWindowSubclass(hwnd, wvSubclassProc, kSubclassId);
+            e->subclassInstalled = false;
+            e->hwnd = nullptr;
+            break;
+        }
+        default:
+            break;
+    }
+
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+// ---------- WebView2 COM Setup & Eval ----------
+
+static void applyControllerSettings(WinEntry* e) {
+    if (!e || !e->coreWebView) return;
+
+    ICoreWebView2Settings* settings = nullptr;
+    if (SUCCEEDED(e->coreWebView->get_Settings(&settings)) && settings) {
+        settings->put_AreDefaultContextMenusEnabled(e->contextMenuEnabled ? TRUE : FALSE);
+        settings->put_AreDevToolsEnabled(e->devToolsEnabled ? TRUE : FALSE);
+        settings->put_IsStatusBarEnabled(e->statusBarEnabled ? TRUE : FALSE);
+        if (!e->userAgent.empty()) {
+            ICoreWebView2Settings2* s2 = nullptr;
+            if (SUCCEEDED(settings->QueryInterface(IID_ICoreWebView2Settings2,
+                                                   reinterpret_cast<void**>(&s2))) && s2) {
+                std::wstring ua = wvUtf8ToWide(e->userAgent);
+                s2->put_UserAgent(ua.c_str());
+                s2->Release();
+            }
+        }
+        ICoreWebView2Settings3* s3 = nullptr;
+        if (SUCCEEDED(settings->QueryInterface(IID_ICoreWebView2Settings3,
+                                               reinterpret_cast<void**>(&s3))) && s3) {
+            s3->put_AreBrowserAcceleratorKeysEnabled(e->acceleratorKeysEnabled ? TRUE : FALSE);
+            s3->Release();
+        }
+        settings->Release();
+    }
+
+    ICoreWebView2_8* core8 = nullptr;
+    if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_8,
+                                                 reinterpret_cast<void**>(&core8))) && core8) {
+        core8->put_IsMuted(e->muted ? TRUE : FALSE);
+        core8->Release();
+    }
+
+    if (e->controller) {
+        e->controller->put_ZoomFactor(e->zoomFactor);
+        if (e->hasBgColor) {
+            ICoreWebView2Controller2* c2 = nullptr;
+            if (SUCCEEDED(e->controller->QueryInterface(IID_ICoreWebView2Controller2,
+                                                        reinterpret_cast<void**>(&c2))) && c2) {
+                COREWEBVIEW2_COLOR col{ e->bgA, e->bgR, e->bgG, e->bgB };
+                c2->put_DefaultBackgroundColor(col);
+                c2->Release();
+            }
+        }
+    }
+}
+
+static void executeScriptWithFuture(WinEntry* e, const std::string& js, int futurePin) {
+    if (!e || e->closed || !e->coreWebView) {
+        wvRejectMsgAndUnpin(rt().vm, futurePin, "Window is not ready or closed.");
+        return;
+    }
+
+    std::wstring wjs = wvUtf8ToWide(js);
+    auto* handler = makeW2Callback<
+        ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>(
+        IID_ICoreWebView2ExecuteScriptCompletedHandler,
+        [futurePin](HRESULT err, LPCWSTR resultJson) mutable -> HRESULT {
+            zeraVM* vm = rt().vm;
+            if (!vm) return S_OK;
+            int pin = futurePin;
+            if (FAILED(err)) {
+                wvRejectMsgAndUnpin(vm, pin, "JavaScript evaluation failed.");
+                return S_OK;
+            }
+            std::string jsonStr = resultJson ? wvWideToUtf8(resultJson) : "null";
+            zeraValue val = ZERA_NULL_VAL;
+            if (!wvJsonParseToZera(vm, jsonStr, &val)) {
+                val = zera_valString(vm, jsonStr.data(), static_cast<int>(jsonStr.size()));
+            }
+            zera_push(vm, val);
+            wvResolveAndUnpin(vm, pin, val);
+            zera_pop(vm);
+            return S_OK;
+        });
+
+    HRESULT hr = e->coreWebView->ExecuteScript(wjs.c_str(), handler);
+    handler->Release();
+    if (FAILED(hr)) {
+        wvRejectMsgAndUnpin(rt().vm, futurePin, "ExecuteScript() call failed.");
+    }
+}
+
+static void attachWebView2Events(WinEntry* e) {
+    if (!e || e->closed || !e->wv || e->comEventsAttached) return;
+
+    auto* ctrl = static_cast<ICoreWebView2Controller*>(
+        webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (!ctrl) return;
+
+    ICoreWebView2* core = nullptr;
+    if (FAILED(ctrl->get_CoreWebView2(&core)) || !core) return;
+
+    ctrl->AddRef();
+    e->controller = ctrl;
+    e->coreWebView = core;
+    e->comEventsAttached = true;
+
+    int64_t winId = e->id;
+
+    // NavigationStarting (cancelable when Zera `onNavigate` returns False)
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2NavigationStartingEventHandler,
+            ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*>(
+            IID_ICoreWebView2NavigationStartingEventHandler,
+            [winId](ICoreWebView2* /*sender*/, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onNavigatePin < 0) return S_OK;
+
+                LPWSTR uri = nullptr;
+                std::string url;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                    url = wvWideToUtf8(uri);
+                    CoTaskMemFree(uri);
+                }
+                zeraValue arg = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+                zera_push(vm, arg);
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, win->onNavigatePin, 1, &arg, &res);
+                zera_pop(vm);
+                if (zera_isBool(res) && !zera_asBool(res)) {
+                    args->put_Cancel(TRUE);
+                }
+                return S_OK;
+            });
+        core->add_NavigationStarting(h, &tok);
+        h->Release();
+        e->navStartingToken = tok.value;
+    }
+
+    // NavigationCompleted -> onLoad(url, isSuccess)
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2NavigationCompletedEventHandler,
+            ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>(
+            IID_ICoreWebView2NavigationCompletedEventHandler,
+            [winId](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onLoadPin < 0) return S_OK;
+
+                BOOL ok = FALSE;
+                args->get_IsSuccess(&ok);
+                LPWSTR uri = nullptr;
+                std::string url;
+                if (sender && SUCCEEDED(sender->get_Source(&uri)) && uri) {
+                    url = wvWideToUtf8(uri);
+                    CoTaskMemFree(uri);
+                }
+                zeraValue urlVal = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+                zera_push(vm, urlVal);
+                zeraValue callArgs[2] = { urlVal, zera_valBool(ok != FALSE) };
+                wvCallPin(vm, win->onLoadPin, 2, callArgs);
+                zera_pop(vm);
+                return S_OK;
+            });
+        core->add_NavigationCompleted(h, &tok);
+        h->Release();
+        e->navCompletedToken = tok.value;
+    }
+
+    // DocumentTitleChanged -> onTitleChange(title)
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2DocumentTitleChangedEventHandler,
+            ICoreWebView2*, IUnknown*>(
+            IID_ICoreWebView2DocumentTitleChangedEventHandler,
+            [winId](ICoreWebView2* sender, IUnknown* /*args*/) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onTitlePin < 0) return S_OK;
+
+                LPWSTR wtitle = nullptr;
+                std::string title;
+                if (sender && SUCCEEDED(sender->get_DocumentTitle(&wtitle)) && wtitle) {
+                    title = wvWideToUtf8(wtitle);
+                    CoTaskMemFree(wtitle);
+                }
+                zeraValue tVal = zera_valString(vm, title.data(), static_cast<int>(title.size()));
+                zera_push(vm, tVal);
+                wvCallPin(vm, win->onTitlePin, 1, &tVal);
+                zera_pop(vm);
+                return S_OK;
+            });
+        core->add_DocumentTitleChanged(h, &tok);
+        h->Release();
+        e->titleChangedToken = tok.value;
+    }
+
+    // WebResourceRequested -> real request interception for `win.onRequest(pattern, handler)`
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2WebResourceRequestedEventHandler,
+            ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>(
+            IID_ICoreWebView2WebResourceRequestedEventHandler,
+            [winId](ICoreWebView2* sender, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->requestRoutes.empty()) return S_OK;
+
+                ICoreWebView2WebResourceRequest* req = nullptr;
+                if (FAILED(args->get_Request(&req)) || !req) return S_OK;
+
+                LPWSTR wUri = nullptr, wMethod = nullptr;
+                std::string uri, method = "GET";
+                if (SUCCEEDED(req->get_Uri(&wUri)) && wUri) {
+                    uri = wvWideToUtf8(wUri);
+                    CoTaskMemFree(wUri);
+                }
+                if (SUCCEEDED(req->get_Method(&wMethod)) && wMethod) {
+                    method = wvWideToUtf8(wMethod);
+                    CoTaskMemFree(wMethod);
+                }
+                req->Release();
+
+                int matchedPin = -1;
+                for (const auto& r : win->requestRoutes) {
+                    if (wildcardMatch(r.pattern, uri)) {
+                        matchedPin = r.callbackPin;
+                        break;
+                    }
+                }
+                if (matchedPin < 0) return S_OK;
+
+                zeraValue reqMap = zera_valMap(vm);
+                zera_push(vm, reqMap);
+                zeraValue uVal = zera_valString(vm, uri.data(), static_cast<int>(uri.size()));
+                zera_push(vm, uVal);
+                zera_mapSetStr(vm, reqMap, "url", uVal);
+                zera_pop(vm);
+                zeraValue mVal = zera_valString(vm, method.data(), static_cast<int>(method.size()));
+                zera_push(vm, mVal);
+                zera_mapSetStr(vm, reqMap, "method", mVal);
+                zera_pop(vm);
+
+                zeraValue respVal = ZERA_NULL_VAL;
+                wvCallPin(vm, matchedPin, 1, &reqMap, &respVal);
+                zera_pop(vm); // reqMap
+
+                if (!zera_isMap(respVal)) return S_OK;
+                zera_push(vm, respVal);
+
+                int status = wvMapInt(respVal, "status", 200);
+                std::string ctype = wvMapStr(respVal, "contentType", "text/plain; charset=utf-8");
+                std::string body = wvMapStr(respVal, "body", "");
+
+                ICoreWebView2_2* core2 = nullptr;
+                if (sender && SUCCEEDED(sender->QueryInterface(IID_ICoreWebView2_2,
+                                                                reinterpret_cast<void**>(&core2))) && core2) {
+                    ICoreWebView2Environment* env = nullptr;
+                    if (SUCCEEDED(core2->get_Environment(&env)) && env) {
+                        IStream* stream = SHCreateMemStream(
+                            reinterpret_cast<const BYTE*>(body.data()),
+                            static_cast<UINT>(body.size()));
+                        std::string hdrs = "Content-Type: " + ctype + "\r\nAccess-Control-Allow-Origin: *\r\n";
+                        std::wstring whdrs = wvUtf8ToWide(hdrs);
+                        ICoreWebView2WebResourceResponse* webResp = nullptr;
+                        if (SUCCEEDED(env->CreateWebResourceResponse(
+                                stream, status, L"OK", whdrs.c_str(), &webResp)) && webResp) {
+                            args->put_Response(webResp);
+                            webResp->Release();
+                        }
+                        if (stream) stream->Release();
+                        env->Release();
+                    }
+                    core2->Release();
+                }
+
+                zera_pop(vm);
+                return S_OK;
+            });
+        core->add_WebResourceRequested(h, &tok);
+        h->Release();
+        e->webResourceToken = tok.value;
+
+        // Register any filters queued before WebView2 became ready.
+        for (const auto& r : e->requestRoutes) {
+            std::wstring wp = wvUtf8ToWide(r.pattern.empty() ? "*" : r.pattern);
+            core->AddWebResourceRequestedFilter(wp.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        }
+    }
+
+    // NewWindowRequested -> onNewWindow({ url, isUserInitiated })
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2NewWindowRequestedEventHandler,
+            ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
+            IID_ICoreWebView2NewWindowRequestedEventHandler,
+            [winId](ICoreWebView2* sender, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onNewWindowPin < 0) return S_OK;
+
+                LPWSTR wUri = nullptr;
+                std::string url;
+                if (SUCCEEDED(args->get_Uri(&wUri)) && wUri) {
+                    url = wvWideToUtf8(wUri);
+                    CoTaskMemFree(wUri);
+                }
+                BOOL userInit = FALSE;
+                args->get_IsUserInitiated(&userInit);
+
+                zeraValue reqMap = zera_valMap(vm);
+                zera_push(vm, reqMap);
+                zeraValue uVal = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+                zera_push(vm, uVal);
+                zera_mapSetStr(vm, reqMap, "url", uVal);
+                zera_pop(vm);
+                zera_mapSetStr(vm, reqMap, "isUserInitiated", zera_valBool(userInit != FALSE));
+
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, win->onNewWindowPin, 1, &reqMap, &res);
+                zera_pop(vm);
+
+                if (zera_isBool(res) && !zera_asBool(res)) {
+                    args->put_Handled(TRUE);
+                } else if (zera_isString(res)) {
+                    const char* s = zera_asCString(res);
+                    if (s && std::strcmp(s, "navigate") == 0 && sender && !url.empty()) {
+                        args->put_Handled(TRUE);
+                        sender->Navigate(wvUtf8ToWide(url).c_str());
+                    } else if (s && std::strcmp(s, "cancel") == 0) {
+                        args->put_Handled(TRUE);
+                    }
+                }
+                return S_OK;
+            });
+        core->add_NewWindowRequested(h, &tok);
+        h->Release();
+        e->newWindowToken = tok.value;
+    }
+
+    // PermissionRequested -> onPermission({ url, kind, isUserInitiated })
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2PermissionRequestedEventHandler,
+            ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs*>(
+            IID_ICoreWebView2PermissionRequestedEventHandler,
+            [winId](ICoreWebView2* /*sender*/, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onPermissionPin < 0) return S_OK;
+
+                LPWSTR wUri = nullptr;
+                std::string url;
+                if (SUCCEEDED(args->get_Uri(&wUri)) && wUri) {
+                    url = wvWideToUtf8(wUri);
+                    CoTaskMemFree(wUri);
+                }
+                COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+                args->get_PermissionKind(&kind);
+                std::string kindStr = permissionKindToStr(kind);
+                BOOL userInit = FALSE;
+                args->get_IsUserInitiated(&userInit);
+
+                zeraValue reqMap = zera_valMap(vm);
+                zera_push(vm, reqMap);
+                zeraValue uVal = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+                zera_push(vm, uVal);
+                zera_mapSetStr(vm, reqMap, "url", uVal);
+                zera_pop(vm);
+                zeraValue kVal = zera_valString(vm, kindStr.data(), static_cast<int>(kindStr.size()));
+                zera_push(vm, kVal);
+                zera_mapSetStr(vm, reqMap, "kind", kVal);
+                zera_pop(vm);
+                zera_mapSetStr(vm, reqMap, "isUserInitiated", zera_valBool(userInit != FALSE));
+
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, win->onPermissionPin, 1, &reqMap, &res);
+                zera_pop(vm);
+
+                if (zera_isBool(res)) {
+                    args->put_State(zera_asBool(res)
+                                        ? COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                                        : COREWEBVIEW2_PERMISSION_STATE_DENY);
+                } else if (zera_isString(res)) {
+                    const char* s = zera_asCString(res);
+                    if (s && std::strcmp(s, "allow") == 0) {
+                        args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                    } else if (s && std::strcmp(s, "deny") == 0) {
+                        args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                    } else if (s && std::strcmp(s, "default") == 0) {
+                        args->put_State(COREWEBVIEW2_PERMISSION_STATE_DEFAULT);
+                    }
+                }
+                return S_OK;
+            });
+        core->add_PermissionRequested(h, &tok);
+        h->Release();
+        e->permissionToken = tok.value;
+    }
+
+    // DownloadStarting (ICoreWebView2_4) -> onDownload({ url, path, totalBytes, mimeType, contentDisposition })
+    {
+        ICoreWebView2_4* core4 = nullptr;
+        if (SUCCEEDED(core->QueryInterface(IID_ICoreWebView2_4,
+                                           reinterpret_cast<void**>(&core4))) && core4) {
+            EventRegistrationToken tok{};
+            auto* h = makeW2Callback<
+                ICoreWebView2DownloadStartingEventHandler,
+                ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs*>(
+                IID_ICoreWebView2DownloadStartingEventHandler,
+                [winId](ICoreWebView2* /*sender*/, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
+                    WinEntry* win = wvFindWindow(winId);
+                    zeraVM* vm = rt().vm;
+                    if (!win || win->closed || !vm || win->onDownloadPin < 0) return S_OK;
+
+                    std::string url, defPath, mime, disp;
+                    INT64 totalBytes = 0;
+
+                    LPWSTR wDef = nullptr;
+                    if (SUCCEEDED(args->get_ResultFilePath(&wDef)) && wDef) {
+                        defPath = wvWideToUtf8(wDef);
+                        CoTaskMemFree(wDef);
+                    }
+
+                    ICoreWebView2DownloadOperation* op = nullptr;
+                    if (SUCCEEDED(args->get_DownloadOperation(&op)) && op) {
+                        LPWSTR wUrl = nullptr, wMime = nullptr, wDisp = nullptr;
+                        if (SUCCEEDED(op->get_Uri(&wUrl)) && wUrl) {
+                            url = wvWideToUtf8(wUrl);
+                            CoTaskMemFree(wUrl);
+                        }
+                        if (SUCCEEDED(op->get_MimeType(&wMime)) && wMime) {
+                            mime = wvWideToUtf8(wMime);
+                            CoTaskMemFree(wMime);
+                        }
+                        if (SUCCEEDED(op->get_ContentDisposition(&wDisp)) && wDisp) {
+                            disp = wvWideToUtf8(wDisp);
+                            CoTaskMemFree(wDisp);
+                        }
+                        op->get_TotalBytesToReceive(&totalBytes);
+                        op->Release();
+                    }
+
+                    zeraValue info = zera_valMap(vm);
+                    zera_push(vm, info);
+                    auto setS = [&](const char* k, const std::string& val) {
+                        zeraValue sv = zera_valString(vm, val.data(), static_cast<int>(val.size()));
+                        zera_push(vm, sv);
+                        zera_mapSetStr(vm, info, k, sv);
+                        zera_pop(vm);
+                    };
+                    setS("url", url);
+                    setS("path", defPath);
+                    setS("mimeType", mime);
+                    setS("contentDisposition", disp);
+                    zera_mapSetStr(vm, info, "totalBytes", zera_valInt(vm, static_cast<int64_t>(totalBytes)));
+
+                    zeraValue res = ZERA_NULL_VAL;
+                    wvCallPin(vm, win->onDownloadPin, 1, &info, &res);
+                    zera_pop(vm);
+
+                    if (zera_isBool(res) && !zera_asBool(res)) {
+                        args->put_Cancel(TRUE);
+                    } else if (zera_isString(res)) {
+                        const char* p = zera_asCString(res);
+                        if (p && *p) {
+                            args->put_ResultFilePath(wvUtf8ToWide(p).c_str());
+                            args->put_Handled(TRUE);
+                        }
+                    } else if (zera_isMap(res)) {
+                        if (wvMapBool(res, "cancel", false)) {
+                            args->put_Cancel(TRUE);
+                        }
+                        std::string newPath = wvMapStr(res, "path", "");
+                        if (!newPath.empty()) {
+                            args->put_ResultFilePath(wvUtf8ToWide(newPath).c_str());
+                        }
+                        if (wvMapBool(res, "handled", false)) {
+                            args->put_Handled(TRUE);
+                        }
+                    }
+                    return S_OK;
+                });
+            core4->add_DownloadStarting(h, &tok);
+            h->Release();
+            e->downloadToken = tok.value;
+            core4->Release();
+        }
+    }
+
+    applyControllerSettings(e);
+
+    // Apply any virtual host -> local folder mappings queued before ready.
+    if (!e->folderMappings.empty()) {
+        ICoreWebView2_3* core3 = nullptr;
+        if (SUCCEEDED(core->QueryInterface(IID_ICoreWebView2_3,
+                                           reinterpret_cast<void**>(&core3))) && core3) {
+            for (const auto& fm : e->folderMappings) {
+                core3->SetVirtualHostNameToFolderMapping(
+                    wvUtf8ToWide(fm.host).c_str(),
+                    wvUtf8ToWide(fm.folder).c_str(),
+                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+            }
+            core3->Release();
+        }
+    }
+
+    e->ready = true;
+
+    // Drain any eval() calls queued while WebView2 initialized asynchronously.
+    if (!e->queuedEvals.empty()) {
+        auto queued = std::move(e->queuedEvals);
+        e->queuedEvals.clear();
+        for (auto& pe : queued) {
+            executeScriptWithFuture(e, pe.script, pe.futurePin);
+        }
+    }
+
+    // Resolve any `await win.ready()` futures.
+    if (!e->readyFuturePins.empty() && rt().vm) {
+        auto pins = std::move(e->readyFuturePins);
+        e->readyFuturePins.clear();
+        for (int p : pins) {
+            wvResolveAndUnpin(rt().vm, p, ZERA_NULL_VAL);
+        }
+    }
+
+    if (rt().vm && e->onReadyPin >= 0) {
+        wvCallPin(rt().vm, e->onReadyPin, 0, nullptr);
+    }
+}
+
+static void onWebViewReadyDispatch(webview_t /*w*/, void* arg) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(arg));
+    WinEntry* e = wvFindWindow(id);
+    if (e && !e->closed) {
+        attachWebView2Events(e);
+    }
+}
+
+#endif // _WIN32
+
+// ---------- Window Cleanup & Disposal ----------
+
+void wvFinalizeWindowCleanup(WinEntry* e) {
+    if (!e || e->closed || e->destroying) return;
+    e->destroying = true;
+    e->closed = true;
+    e->deferredDestroy = false;
+
+    int64_t winId = e->id;
+    zeraVM* vm = rt().vm;
+
+    // Reject pending evals & ready futures, resolve pending `runAsync` futures.
+    if (vm) {
+        for (auto& pe : e->queuedEvals) {
+            wvRejectMsgAndUnpin(vm, pe.futurePin, "Window closed before script evaluated.");
+        }
+        e->queuedEvals.clear();
+
+        for (int& p : e->readyFuturePins) {
+            wvRejectMsgAndUnpin(vm, p, "Window closed before WebView became ready.");
+        }
+        e->readyFuturePins.clear();
+
+        for (int& p : e->runFuturePins) {
+            wvResolveAndUnpin(vm, p, ZERA_NULL_VAL);
+        }
+        e->runFuturePins.clear();
+
+        wvUnpin(vm, e->onReadyPin);
+        wvUnpin(vm, e->onLoadPin);
+        wvUnpin(vm, e->onNavigatePin);
+        wvUnpin(vm, e->onTitlePin);
+        wvUnpin(vm, e->onMovePin);
+        wvUnpin(vm, e->onResizePin);
+        wvUnpin(vm, e->onFocusPin);
+        wvUnpin(vm, e->onBlurPin);
+        wvUnpin(vm, e->onMaximizePin);
+        wvUnpin(vm, e->onMinimizePin);
+        wvUnpin(vm, e->onRestorePin);
+        wvUnpin(vm, e->onClosePin);
+        wvUnpin(vm, e->onNewWindowPin);
+        wvUnpin(vm, e->onDownloadPin);
+        wvUnpin(vm, e->onPermissionPin);
+        wvUnpin(vm, e->asyncBindHelperPin);
+
+        for (auto& kv : e->boundPins) {
+            wvUnpin(vm, kv.second);
+        }
+        e->boundPins.clear();
+
+        for (auto& r : e->requestRoutes) {
+            wvUnpin(vm, r.callbackPin);
+        }
+        e->requestRoutes.clear();
+    }
+
 #ifdef _WIN32
-    SetWindowPos(wv_getHwnd(ctx->wv),
-                 zera_asBool(args[1]) ? HWND_TOPMOST : HWND_NOTOPMOST,
-                 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-#elif defined(__linux__)
-    gtk_window_set_keep_above(GTK_WINDOW(webview_get_window(ctx->wv)), zera_asBool(args[1]) ? TRUE : FALSE);
+    if (e->coreWebView) {
+        if (e->navStartingToken) {
+            EventRegistrationToken t{ e->navStartingToken };
+            e->coreWebView->remove_NavigationStarting(t);
+            e->navStartingToken = 0;
+        }
+        if (e->navCompletedToken) {
+            EventRegistrationToken t{ e->navCompletedToken };
+            e->coreWebView->remove_NavigationCompleted(t);
+            e->navCompletedToken = 0;
+        }
+        if (e->titleChangedToken) {
+            EventRegistrationToken t{ e->titleChangedToken };
+            e->coreWebView->remove_DocumentTitleChanged(t);
+            e->titleChangedToken = 0;
+        }
+        if (e->webResourceToken) {
+            EventRegistrationToken t{ e->webResourceToken };
+            e->coreWebView->remove_WebResourceRequested(t);
+            e->webResourceToken = 0;
+        }
+        if (e->newWindowToken) {
+            EventRegistrationToken t{ e->newWindowToken };
+            e->coreWebView->remove_NewWindowRequested(t);
+            e->newWindowToken = 0;
+        }
+        if (e->permissionToken) {
+            EventRegistrationToken t{ e->permissionToken };
+            e->coreWebView->remove_PermissionRequested(t);
+            e->permissionToken = 0;
+        }
+        if (e->downloadToken) {
+            ICoreWebView2_4* core4 = nullptr;
+            if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_4,
+                                                         reinterpret_cast<void**>(&core4))) && core4) {
+                EventRegistrationToken t{ e->downloadToken };
+                core4->remove_DownloadStarting(t);
+                core4->Release();
+            }
+            e->downloadToken = 0;
+        }
+        e->coreWebView->Release();
+        e->coreWebView = nullptr;
+    }
+    if (e->controller) {
+        e->controller->Release();
+        e->controller = nullptr;
+    }
+    if (e->hwnd) {
+        if (e->subclassInstalled) {
+            RemoveWindowSubclass(e->hwnd, wvSubclassProc, kSubclassId);
+            e->subclassInstalled = false;
+        }
+        rt().hwndToWinId.erase(e->hwnd);
+        e->hwnd = nullptr;
+    }
+    if (e->customIcon) {
+        DestroyIcon(e->customIcon);
+        e->customIcon = nullptr;
+    }
 #endif
-    *out = zera_valNull();
+
+    if (e->wv) {
+        webview_t w = e->wv;
+        e->wv = nullptr;
+        webview_destroy(w);
+    }
+
+    rt().windows.erase(winId);
+}
+
+static void winHandleFinalizer(zeraVM* /*vm*/, void* data) {
+    auto* box = static_cast<WinHandleBox*>(data);
+    if (!box) return;
+    if (WinEntry* e = wvFindWindow(box->id)) {
+        wvFinalizeWindowCleanup(e);
+    }
+    delete box;
+}
+
+static WinEntry* requireOpenWin(zeraVM* vm, zeraValue arg, const char* fnName) {
+    int64_t id = 0;
+    if (zera_isHandle(arg, kWinHandleTag)) {
+        auto* box = static_cast<WinHandleBox*>(zera_asHandleData(arg));
+        id = box ? box->id : 0;
+    } else if (!zera_tryAsInt(arg, &id)) {
+        zera_throwError(vm, ZERA_ERR_TYPE, "%s expects a Window handle or id.", fnName);
+        return nullptr;
+    }
+    WinEntry* e = wvFindWindow(id);
+    if (!e || e->closed) {
+        zera_throwError(vm, ZERA_ERR_RUNTIME, "%s: window has been closed.", fnName);
+        return nullptr;
+    }
+    return e;
+}
+
+static bool extractWinId(zeraVM* vm, zeraValue arg, const char* fnName, int64_t* outId) {
+    if (zera_isHandle(arg, kWinHandleTag)) {
+        auto* box = static_cast<WinHandleBox*>(zera_asHandleData(arg));
+        *outId = box ? box->id : 0;
+        return true;
+    }
+    return wvExpectIntArg(vm, arg, fnName, outId);
+}
+
+// ---------- JS <-> Zera `webview_bind` Bridge ----------
+
+struct BindCookie {
+    int64_t     winId;
+    std::string fnName;
+};
+
+static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
+    auto* cookie = static_cast<BindCookie*>(arg);
+    if (!cookie) return;
+
+    WinEntry* e = wvFindWindow(cookie->winId);
+    zeraVM* vm = rt().vm;
+    if (!e || e->closed || !vm) return;
+
+    auto it = e->boundPins.find(cookie->fnName);
+    if (it == e->boundPins.end()) {
+        webview_return(e->wv, seq, 1, wvJsonQuote("Function is unbound.").c_str());
+        return;
+    }
+
+    zeraValue argsArr = ZERA_NULL_VAL;
+    if (!req || !wvJsonParseToZera(vm, req, &argsArr) || !zera_isArray(argsArr)) {
+        argsArr = zera_valArray(vm);
+    }
+    zera_push(vm, argsArr);
+
+    int argc = zera_arrayLength(argsArr);
+    constexpr int kMaxDirectArgs = 16;
+    if (argc > kMaxDirectArgs) argc = kMaxDirectArgs;
+    zeraValue callArgs[kMaxDirectArgs];
+    for (int i = 0; i < argc; i++) {
+        callArgs[i] = zera_arrayGet(argsArr, i);
+    }
+
+    zeraValue res = ZERA_NULL_VAL;
+    bool ok = wvCallPin(vm, it->second, argc, callArgs, &res);
+    zera_pop(vm); // argsArr
+
+    if (!ok) {
+        webview_return(e->wv, seq, 1, wvJsonQuote("Zera bound handler failed.").c_str());
+        return;
+    }
+
+    // If the Zera wrapper returned `{ "__wvError": message }`, report clean exception message to JS.
+    if (zera_isMap(res)) {
+        zeraValue errMsg = ZERA_NULL_VAL;
+        if (zera_mapGetStr(res, "__wvError", &errMsg) && zera_isString(errMsg)) {
+            const char* es = zera_asCString(errMsg);
+            int elen = zera_stringLength(errMsg);
+            std::string msg(es ? es : "Error", elen > 0 ? static_cast<size_t>(elen) : 0);
+            webview_return(e->wv, seq, 1, wvJsonQuote(msg).c_str());
+            return;
+        }
+    }
+
+    // Seamless `async fn` support: if the Zera callback returned a Task/Future, hand off to `asyncBindHelper`.
+    if (zera_isTask(res) && e->asyncBindHelperPin >= 0) {
+        zera_push(vm, res);
+        zeraValue seqVal = zera_valCString(vm, seq ? seq : "");
+        zera_push(vm, seqVal);
+        zeraValue helperArgs[2] = { seqVal, res };
+        wvCallPin(vm, e->asyncBindHelperPin, 2, helperArgs);
+        zera_pop(vm);
+        zera_pop(vm);
+        return;
+    }
+
+    std::string jsonOut = wvZeraToJson(vm, res);
+    webview_return(e->wv, seq, 0, jsonOut.c_str());
+}
+
+// ---------- Native Exports ----------
+
+static bool fnSetRuntimeHelpers(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setRuntimeHelpers expects 2 args.");
+    wvEnsureRuntime(vm);
+    wvReplacePin(vm, rt().jsonEncodePin, args[0]);
+    std::string js;
+    if (!wvExpectStrArg(vm, args[1], "bridgeJs", js)) return false;
+    if (!js.empty()) {
+        rt().bridgeJs = std::move(js);
+    }
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-static bool wv_windowCenter(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
+static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    wvEnsureRuntime(vm);
+    zeraValue opts = (argc >= 1 && zera_isMap(args[0])) ? args[0] : ZERA_NULL_VAL;
+
+    std::string title     = wvMapStr(opts, "title", "Zera App");
+    int width             = wvMapInt(opts, "width", 960);
+    int height            = wvMapInt(opts, "height", 640);
+    bool debug            = wvMapBool(opts, "debug", false);
+    bool resizable        = wvMapBool(opts, "resizable", true);
+    bool frameless        = wvMapBool(opts, "frameless", false);
+    bool darkMode         = wvMapBool(opts, "darkMode", false);
+    bool fullscreen       = wvMapBool(opts, "fullscreen", false);
+    bool alwaysOnTop      = wvMapBool(opts, "alwaysOnTop", false);
+    bool visible          = wvMapBool(opts, "visible", true);
+    bool contextMenu      = wvMapBool(opts, "contextMenu", true);
+    bool statusBar        = wvMapBool(opts, "statusBar", true);
+    bool accelKeys        = wvMapBool(opts, "acceleratorKeys", true);
+    bool muted            = wvMapBool(opts, "muted", false);
+    double zoom           = wvMapDouble(opts, "zoom", 1.0);
+    std::string userAgent = wvMapStr(opts, "userAgent", "");
+    std::string userData  = wvMapStr(opts, "userDataFolder", "");
+    int minW              = wvMapInt(opts, "minWidth", 0);
+    int minH              = wvMapInt(opts, "minHeight", 0);
+    int maxW              = wvMapInt(opts, "maxWidth", 0);
+    int maxH              = wvMapInt(opts, "maxHeight", 0);
+
 #ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    RECT r{};
-    GetWindowRect(hwnd, &r);
-    int w = r.right - r.left;
-    int h = r.bottom - r.top;
+    bool hadPrevUdf = false;
+    std::wstring prevUdf;
+    if (!userData.empty()) {
+        DWORD need = GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", nullptr, 0);
+        if (need > 0) {
+            hadPrevUdf = true;
+            prevUdf.resize(need, L'\0');
+            GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", &prevUdf[0], need);
+        }
+        SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", wvUtf8ToWide(userData).c_str());
+    }
+#endif
+
+    webview_t w = webview_create(debug ? 1 : 0, nullptr);
+
+#ifdef _WIN32
+    if (!userData.empty()) {
+        SetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER",
+                                hadPrevUdf ? prevUdf.c_str() : nullptr);
+    }
+#endif
+
+    if (!w) {
+        return zera_throwError(vm, ZERA_ERR_RUNTIME,
+                               "Failed to initialize native WebView (ensure WebView2 runtime is installed).");
+    }
+
+    auto entry = std::make_unique<WinEntry>();
+    entry->id = rt().nextId++;
+    entry->wv = w;
+    entry->title = title;
+    entry->width = width;
+    entry->height = height;
+    entry->minWidth = minW;
+    entry->minHeight = minH;
+    entry->maxWidth = maxW;
+    entry->maxHeight = maxH;
+    entry->resizable = resizable;
+    entry->frameless = frameless;
+    entry->darkMode = darkMode;
+    entry->alwaysOnTop = alwaysOnTop;
+    entry->visible = visible;
+    entry->contextMenuEnabled = contextMenu;
+    entry->devToolsEnabled = debug;
+    entry->statusBarEnabled = statusBar;
+    entry->acceleratorKeysEnabled = accelKeys;
+    entry->muted = muted;
+    entry->zoomFactor = zoom > 0.1 ? zoom : 1.0;
+    entry->userAgent = userAgent;
+
+    if (zera_isMap(opts)) {
+        zeraValue bg = ZERA_NULL_VAL;
+        if (zera_mapGetStr(opts, "background", &bg) && zera_isMap(bg)) {
+            entry->hasBgColor = true;
+            entry->bgR = static_cast<uint8_t>(std::max(0, std::min(255, wvMapInt(bg, "r", 255))));
+            entry->bgG = static_cast<uint8_t>(std::max(0, std::min(255, wvMapInt(bg, "g", 255))));
+            entry->bgB = static_cast<uint8_t>(std::max(0, std::min(255, wvMapInt(bg, "b", 255))));
+            entry->bgA = static_cast<uint8_t>(std::max(0, std::min(255, wvMapInt(bg, "a", 255))));
+        }
+    }
+
+    webview_set_title(w, title.c_str());
+    webview_set_size(w, width, height, resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+    if (!rt().bridgeJs.empty()) {
+        webview_init(w, rt().bridgeJs.c_str());
+    }
+
+#ifdef _WIN32
+    HWND hwnd = static_cast<HWND>(webview_get_window(w));
+    entry->hwnd = hwnd;
+    if (hwnd) {
+        rt().hwndToWinId[hwnd] = entry->id;
+        entry->subclassInstalled =
+            (SetWindowSubclass(hwnd, wvSubclassProc, kSubclassId, static_cast<DWORD_PTR>(entry->id)) == TRUE);
+
+        if (frameless) applyFrameless(hwnd, true, resizable);
+        else if (!resizable) applyResizable(hwnd, false, false);
+        if (darkMode) applyDarkMode(hwnd, true);
+        if (alwaysOnTop) applyAlwaysOnTop(hwnd, true);
+
+        zeraValue xVal = ZERA_NULL_VAL, yVal = ZERA_NULL_VAL;
+        int64_t posX = 0, posY = 0;
+        if (zera_isMap(opts) && zera_mapGetStr(opts, "x", &xVal) && zera_mapGetStr(opts, "y", &yVal) &&
+            zera_tryAsInt(xVal, &posX) && zera_tryAsInt(yVal, &posY)) {
+            SetWindowPos(hwnd, nullptr, static_cast<int>(posX), static_cast<int>(posY),
+                         0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        } else if (wvMapBool(opts, "center", true)) {
+            centerOnScreen(hwnd);
+        }
+
+        double opacity = wvMapDouble(opts, "opacity", 1.0);
+        if (opacity < 1.0) {
+            BYTE alpha = static_cast<BYTE>(std::max(0.0, std::min(1.0, opacity)) * 255.0);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED);
+            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+        }
+
+        if (fullscreen) {
+            applyFullscreen(entry.get(), true);
+        }
+        ShowWindow(hwnd, visible ? SW_SHOW : SW_HIDE);
+    }
+#endif
+
+    int64_t id = entry->id;
+    rt().windows[id] = std::move(entry);
+
+    // Schedule WebView2 controller hookup + onReady notification cleanly via dispatcher.
+    webview_dispatch(w, onWebViewReadyDispatch, reinterpret_cast<void*>(static_cast<intptr_t>(id)));
+
+    auto* box = new WinHandleBox{ id };
+    zeraValue handle = zera_valHandle(vm, box, kWinHandleTag, winHandleFinalizer);
+    zera_push(vm, handle);
+
+    zeraValue info = zera_valMap(vm);
+    zera_push(vm, info);
+    zera_mapSetStr(vm, info, "id", zera_valInt(vm, id));
+    zera_mapSetStr(vm, info, "handle", handle);
+    zera_pop(vm);
+    zera_pop(vm);
+    *out = info;
+    return true;
+}
+
+static bool fnWinSetAsyncBindHelper(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "winSetAsyncBindHelper expects 2 args.");
+    WinEntry* e = requireOpenWin(vm, args[0], "winSetAsyncBindHelper");
+    if (!e) return false;
+    wvReplacePin(vm, e->asyncBindHelperPin, args[1]);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinReadyFuture(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "winReady expects 1 arg.");
+    WinEntry* e = requireOpenWin(vm, args[0], "ready");
+    if (!e) return false;
+    zeraValue fut = zera_newFuture(vm);
+    if (e->ready) {
+        zera_push(vm, fut);
+        zera_resolveFuture(vm, fut, ZERA_NULL_VAL);
+        zera_pop(vm);
+    } else {
+        zera_push(vm, fut);
+        e->readyFuturePins.push_back(wvPin(vm, fut));
+        zera_pop(vm);
+    }
+    *out = fut;
+    return true;
+}
+
+static bool fnWinShow(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "show expects window.");
+    WinEntry* e = requireOpenWin(vm, args[0], "show");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) { ShowWindow(e->hwnd, SW_SHOW); e->visible = true; }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinHide(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "hide expects window.");
+    WinEntry* e = requireOpenWin(vm, args[0], "hide");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) { ShowWindow(e->hwnd, SW_HIDE); e->visible = false; }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinFocus(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "focus expects window.");
+    WinEntry* e = requireOpenWin(vm, args[0], "focus");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) {
+        if (IsIconic(e->hwnd)) ShowWindow(e->hwnd, SW_RESTORE);
+        ShowWindow(e->hwnd, SW_SHOW);
+        SetForegroundWindow(e->hwnd);
+        SetFocus(e->hwnd);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinClose(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "close expects window.");
+    int64_t id = 0;
+    if (!extractWinId(vm, args[0], "close", &id)) return false;
+    if (WinEntry* e = wvFindWindow(id)) {
+        wvFinalizeWindowCleanup(e);
+    }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinIsClosed(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "isClosed expects window.");
+    int64_t id = 0;
+    if (!extractWinId(vm, args[0], "isClosed", &id)) return false;
+    WinEntry* e = wvFindWindow(id);
+    *out = zera_valBool(e == nullptr || e->closed);
+    return true;
+}
+
+static bool fnWinIsVisible(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isVisible");
+    if (!e) return false;
+    bool vis = false;
+#ifdef _WIN32
+    if (e->hwnd) vis = (IsWindowVisible(e->hwnd) != FALSE);
+#endif
+    *out = zera_valBool(vis);
+    return true;
+}
+
+static bool fnWinIsFocused(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isFocused");
+    if (!e) return false;
+    bool foc = false;
+#ifdef _WIN32
+    if (e->hwnd) foc = (GetForegroundWindow() == e->hwnd);
+#endif
+    *out = zera_valBool(foc);
+    return true;
+}
+
+static bool fnWinGetTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "title");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) {
+        int len = GetWindowTextLengthW(e->hwnd);
+        if (len >= 0) {
+            std::wstring buf(static_cast<size_t>(len + 1), L'\0');
+            GetWindowTextW(e->hwnd, &buf[0], len + 1);
+            buf.resize(static_cast<size_t>(len));
+            e->title = wvWideToUtf8(buf);
+        }
+    }
+#endif
+    *out = zera_valString(vm, e->title.data(), static_cast<int>(e->title.size()));
+    return true;
+}
+
+static bool fnWinSetTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setTitle expects (window, title).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setTitle");
+    if (!e) return false;
+    std::string title;
+    if (!wvExpectStrArg(vm, args[1], "setTitle", title)) return false;
+    e->title = title;
+    webview_set_title(e->wv, title.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinGetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "size");
+    if (!e) return false;
+    int w = e->width, h = e->height;
+#ifdef _WIN32
+    if (e->hwnd) {
+        RECT r{};
+        GetClientRect(e->hwnd, &r);
+        w = r.right - r.left;
+        h = r.bottom - r.top;
+    }
+#endif
+    zeraValue m = zera_valMap(vm);
+    zera_push(vm, m);
+    zera_mapSetStr(vm, m, "width", zera_valInt(vm, w));
+    zera_mapSetStr(vm, m, "height", zera_valInt(vm, h));
+    zera_pop(vm);
+    *out = m;
+    return true;
+}
+
+static bool fnWinSetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "setSize expects (window, width, height).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setSize");
+    if (!e) return false;
+    int64_t w = 0, h = 0;
+    if (!wvExpectIntArg(vm, args[1], "setSize", &w)) return false;
+    if (!wvExpectIntArg(vm, args[2], "setSize", &h)) return false;
+    e->width = static_cast<int>(w);
+    e->height = static_cast<int>(h);
+    webview_set_size(e->wv, e->width, e->height, e->resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetMinSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "minSize expects (window, width, height).");
+    WinEntry* e = requireOpenWin(vm, args[0], "minSize");
+    if (!e) return false;
+    int64_t w = 0, h = 0;
+    if (!wvExpectIntArg(vm, args[1], "minSize", &w)) return false;
+    if (!wvExpectIntArg(vm, args[2], "minSize", &h)) return false;
+    e->minWidth = static_cast<int>(w);
+    e->minHeight = static_cast<int>(h);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetMaxSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "maxSize expects (window, width, height).");
+    WinEntry* e = requireOpenWin(vm, args[0], "maxSize");
+    if (!e) return false;
+    int64_t w = 0, h = 0;
+    if (!wvExpectIntArg(vm, args[1], "maxSize", &w)) return false;
+    if (!wvExpectIntArg(vm, args[2], "maxSize", &h)) return false;
+    e->maxWidth = static_cast<int>(w);
+    e->maxHeight = static_cast<int>(h);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinGetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "position");
+    if (!e) return false;
+    int x = 0, y = 0;
+#ifdef _WIN32
+    if (e->hwnd) {
+        RECT r{};
+        GetWindowRect(e->hwnd, &r);
+        x = r.left;
+        y = r.top;
+    }
+#endif
+    zeraValue m = zera_valMap(vm);
+    zera_push(vm, m);
+    zera_mapSetStr(vm, m, "x", zera_valInt(vm, x));
+    zera_mapSetStr(vm, m, "y", zera_valInt(vm, y));
+    zera_pop(vm);
+    *out = m;
+    return true;
+}
+
+static bool fnWinSetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "setPosition expects (window, x, y).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setPosition");
+    if (!e) return false;
+    int64_t x = 0, y = 0;
+    if (!wvExpectIntArg(vm, args[1], "setPosition", &x)) return false;
+    if (!wvExpectIntArg(vm, args[2], "setPosition", &y)) return false;
+#ifdef _WIN32
+    if (e->hwnd) {
+        SetWindowPos(e->hwnd, nullptr, static_cast<int>(x), static_cast<int>(y),
+                     0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinCenter(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "center");
+    if (!e) return false;
+#ifdef _WIN32
+    centerOnScreen(e->hwnd);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetResizable(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setResizable expects (window, Bool).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setResizable");
+    if (!e) return false;
+    if (!zera_isBool(args[1])) return zera_throwError(vm, ZERA_ERR_TYPE, "setResizable expects Bool.");
+    e->resizable = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyResizable(e->hwnd, e->resizable, e->frameless);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinMinimize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "minimize");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) ShowWindow(e->hwnd, SW_MINIMIZE);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinMaximize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "maximize");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) ShowWindow(e->hwnd, SW_MAXIMIZE);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinRestore(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "restore");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) ShowWindow(e->hwnd, SW_RESTORE);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinIsMinimized(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isMinimized");
+    if (!e) return false;
+    bool res = false;
+#ifdef _WIN32
+    if (e->hwnd) res = (IsIconic(e->hwnd) != FALSE);
+#endif
+    *out = zera_valBool(res);
+    return true;
+}
+
+static bool fnWinIsMaximized(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isMaximized");
+    if (!e) return false;
+    bool res = false;
+#ifdef _WIN32
+    if (e->hwnd) res = (IsZoomed(e->hwnd) != FALSE);
+#endif
+    *out = zera_valBool(res);
+    return true;
+}
+
+static bool fnWinSetFullscreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setFullscreen expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setFullscreen");
+    if (!e) return false;
+#ifdef _WIN32
+    applyFullscreen(e, zera_asBool(args[1]));
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinIsFullscreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isFullscreen");
+    if (!e) return false;
+    *out = zera_valBool(e->fullscreen);
+    return true;
+}
+
+static bool fnWinSetAlwaysOnTop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setAlwaysOnTop expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setAlwaysOnTop");
+    if (!e) return false;
+    e->alwaysOnTop = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyAlwaysOnTop(e->hwnd, e->alwaysOnTop);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinIsAlwaysOnTop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isAlwaysOnTop");
+    if (!e) return false;
+    *out = zera_valBool(e->alwaysOnTop);
+    return true;
+}
+
+static bool fnWinFlash(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "flash");
+    if (!e) return false;
+    bool active = (argc >= 2 && zera_isBool(args[1])) ? zera_asBool(args[1]) : true;
+#ifdef _WIN32
+    if (e->hwnd) {
+        FLASHWINFO fw{};
+        fw.cbSize = sizeof(fw);
+        fw.hwnd = e->hwnd;
+        fw.dwFlags = active ? (FLASHW_TRAY | FLASHW_TIMERNOFG) : FLASHW_STOP;
+        fw.uCount = active ? 3 : 0;
+        FlashWindowEx(&fw);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinStartDrag(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "startDrag");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->hwnd) {
+        ReleaseCapture();
+        PostMessageW(e->hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinScreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "screen");
+    if (!e) return false;
     int sw = GetSystemMetrics(SM_CXSCREEN);
     int sh = GetSystemMetrics(SM_CYSCREEN);
-    SetWindowPos(hwnd, NULL, std::max(0, (sw - w) / 2), std::max(0, (sh - h) / 2),
-                 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-#elif defined(__linux__)
-    gtk_window_set_position(GTK_WINDOW(webview_get_window(ctx->wv)), GTK_WIN_POS_CENTER);
-#endif
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetIcon(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* path = zera_asCString(args[1]);
-    if (path == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "iconPath must be a string.");
+    int ww = sw, wh = sh;
 #ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    HICON hIcon = (HICON)LoadImageW(NULL, wv_utf8ToWide(path).c_str(), IMAGE_ICON,
-                                    0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
-    if (hIcon != NULL) {
-        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
-        SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
-        if (ctx->lastIconSmall != NULL) DestroyIcon(ctx->lastIconSmall);
-        ctx->lastIconSmall = hIcon;
-        ctx->lastIconBig = hIcon;
+    if (e->hwnd) {
+        HMONITOR mon = MonitorFromWindow(e->hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi)) {
+            sw = mi.rcMonitor.right - mi.rcMonitor.left;
+            sh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            ww = mi.rcWork.right - mi.rcWork.left;
+            wh = mi.rcWork.bottom - mi.rcWork.top;
+        }
     }
 #endif
-    *out = zera_valNull();
+    zeraValue m = zera_valMap(vm);
+    zera_push(vm, m);
+    zera_mapSetStr(vm, m, "width", zera_valInt(vm, sw));
+    zera_mapSetStr(vm, m, "height", zera_valInt(vm, sh));
+    zera_mapSetStr(vm, m, "workWidth", zera_valInt(vm, ww));
+    zera_mapSetStr(vm, m, "workHeight", zera_valInt(vm, wh));
+    zera_pop(vm);
+    *out = m;
     return true;
 }
 
-static bool wv_windowStartDragging(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    if (hwnd != NULL) {
-        ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+static bool fnWinSetDarkMode(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setDarkMode expects (window, Bool).");
     }
-#elif defined(__linux__)
-    gtk_window_begin_move_drag(GTK_WINDOW(webview_get_window(ctx->wv)), 1, 0, 0, GDK_CURRENT_TIME);
+    WinEntry* e = requireOpenWin(vm, args[0], "setDarkMode");
+    if (!e) return false;
+    e->darkMode = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyDarkMode(e->hwnd, e->darkMode);
 #endif
-    *out = zera_valNull();
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-static bool wv_windowFlash(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    bool enable = zera_asBool(args[1]);
+static bool fnWinSetOpacity(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setOpacity expects (window, number).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setOpacity");
+    if (!e) return false;
+    double alpha = 1.0;
+    if (!wvExpectNumArg(vm, args[1], "setOpacity", &alpha)) return false;
+    alpha = std::max(0.0, std::min(1.0, alpha));
 #ifdef _WIN32
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    if (hwnd != NULL) {
-        FLASHWINFO fi{};
-        fi.cbSize = sizeof(fi);
-        fi.hwnd = hwnd;
-        fi.dwFlags = enable ? (FLASHW_ALL | FLASHW_TIMERNOFG) : FLASHW_STOP;
-        FlashWindowEx(&fi);
+    if (e->hwnd) {
+        LONG_PTR ex = GetWindowLongPtrW(e->hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(e->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(e->hwnd, 0, static_cast<BYTE>(alpha * 255.0), LWA_ALPHA);
     }
-#elif defined(__linux__)
-    gtk_window_set_urgency_hint(GTK_WINDOW(webview_get_window(ctx->wv)), enable ? TRUE : FALSE);
 #endif
-    *out = zera_valNull();
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-static bool wv_windowGetScreenSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; (void)args;
+static bool fnWinSetBackground(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 4) return zera_throwError(vm, ZERA_ERR_TYPE, "setBackground expects (win, r, g, b[, a]).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setBackground");
+    if (!e) return false;
+    int64_t r = 255, g = 255, b = 255, a = 255;
+    if (!wvExpectIntArg(vm, args[1], "setBackground", &r)) return false;
+    if (!wvExpectIntArg(vm, args[2], "setBackground", &g)) return false;
+    if (!wvExpectIntArg(vm, args[3], "setBackground", &b)) return false;
+    if (argc >= 5 && !wvExpectIntArg(vm, args[4], "setBackground", &a)) return false;
+    e->hasBgColor = true;
+    e->bgR = static_cast<uint8_t>(std::max<int64_t>(0, std::min<int64_t>(255, r)));
+    e->bgG = static_cast<uint8_t>(std::max<int64_t>(0, std::min<int64_t>(255, g)));
+    e->bgB = static_cast<uint8_t>(std::max<int64_t>(0, std::min<int64_t>(255, b)));
+    e->bgA = static_cast<uint8_t>(std::max<int64_t>(0, std::min<int64_t>(255, a)));
 #ifdef _WIN32
-    int w = GetSystemMetrics(SM_CXSCREEN);
-    int h = GetSystemMetrics(SM_CYSCREEN);
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetIcon(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setIcon expects (window, path).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setIcon");
+    if (!e) return false;
+    std::string path;
+    if (!wvExpectStrArg(vm, args[1], "setIcon", path)) return false;
+#ifdef _WIN32
+    if (e->hwnd) {
+        std::wstring wp = wvUtf8ToWide(path);
+        HICON hIcon = static_cast<HICON>(LoadImageW(nullptr, wp.c_str(), IMAGE_ICON, 0, 0,
+                                                   LR_LOADFROMFILE | LR_DEFAULTSIZE));
+        if (!hIcon) {
+            return zera_throwError(vm, ZERA_ERR_RUNTIME, "Failed to load .ico icon: %s", path.c_str());
+        }
+        if (e->customIcon) DestroyIcon(e->customIcon);
+        e->customIcon = hIcon;
+        SendMessageW(e->hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hIcon));
+        SendMessageW(e->hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIcon));
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetHtml(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setHtml expects (window, html).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setHtml");
+    if (!e) return false;
+    std::string html;
+    if (!wvExpectStrArg(vm, args[1], "setHtml", html)) return false;
+    webview_set_html(e->wv, html.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinNavigate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "navigate expects (window, url).");
+    WinEntry* e = requireOpenWin(vm, args[0], "navigate");
+    if (!e) return false;
+    std::string url;
+    if (!wvExpectStrArg(vm, args[1], "navigate", url)) return false;
+    webview_navigate(e->wv, url.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinServeFolder(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "serveFolder expects (window, host, folder).");
+    WinEntry* e = requireOpenWin(vm, args[0], "serveFolder");
+    if (!e) return false;
+    std::string host, dir;
+    if (!wvExpectStrArg(vm, args[1], "serveFolder(host)", host)) return false;
+    if (!wvExpectStrArg(vm, args[2], "serveFolder(folder)", dir)) return false;
+    e->folderMappings.push_back(FolderMapping{ host, dir });
+#ifdef _WIN32
+    if (e->coreWebView) {
+        ICoreWebView2_3* core3 = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_3,
+                                                     reinterpret_cast<void**>(&core3))) && core3) {
+            core3->SetVirtualHostNameToFolderMapping(
+                wvUtf8ToWide(host).c_str(),
+                wvUtf8ToWide(dir).c_str(),
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+            core3->Release();
+        }
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinOnRequest(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3 || !zera_isCallable(args[2])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "onRequest expects (window, pattern, callback).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "onRequest");
+    if (!e) return false;
+    std::string pat;
+    if (!wvExpectStrArg(vm, args[1], "onRequest(pattern)", pat)) return false;
+
+    int pin = wvPin(vm, args[2]);
+    e->requestRoutes.push_back(RequestRoute{ pat, pin });
+#ifdef _WIN32
+    if (e->coreWebView) {
+        std::wstring wp = wvUtf8ToWide(pat.empty() ? "*" : pat);
+        e->coreWebView->AddWebResourceRequestedFilter(wp.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinReload(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "reload");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->Reload();
+    else webview_eval(e->wv, "location.reload();");
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinStop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "stop");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->Stop();
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "back");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->GoBack();
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "forward");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->GoForward();
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinCanGoBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "canGoBack");
+    if (!e) return false;
+    BOOL can = FALSE;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->get_CanGoBack(&can);
+#endif
+    *out = zera_valBool(can != FALSE);
+    return true;
+}
+
+static bool fnWinCanGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "canGoForward");
+    if (!e) return false;
+    BOOL can = FALSE;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->get_CanGoForward(&can);
+#endif
+    *out = zera_valBool(can != FALSE);
+    return true;
+}
+
+static bool fnWinUrl(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "url");
+    if (!e) return false;
+    std::string url;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        LPWSTR u = nullptr;
+        if (SUCCEEDED(e->coreWebView->get_Source(&u)) && u) {
+            url = wvWideToUtf8(u);
+            CoTaskMemFree(u);
+        }
+    }
+#endif
+    *out = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+    return true;
+}
+
+static bool fnWinPageTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "pageTitle");
+    if (!e) return false;
+    std::string t;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        LPWSTR w = nullptr;
+        if (SUCCEEDED(e->coreWebView->get_DocumentTitle(&w)) && w) {
+            t = wvWideToUtf8(w);
+            CoTaskMemFree(w);
+        }
+    }
+#endif
+    *out = zera_valString(vm, t.data(), static_cast<int>(t.size()));
+    return true;
+}
+
+static bool fnWinZoom(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "zoom");
+    if (!e) return false;
+    double z = e->zoomFactor;
+#ifdef _WIN32
+    if (e->controller) e->controller->get_ZoomFactor(&z);
+#endif
+    *out = zera_valFloat(z);
+    return true;
+}
+
+static bool fnWinSetZoom(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setZoom expects (window, factor).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setZoom");
+    if (!e) return false;
+    double z = 1.0;
+    if (!wvExpectNumArg(vm, args[1], "setZoom", &z)) return false;
+    e->zoomFactor = std::max(0.25, std::min(5.0, z));
+#ifdef _WIN32
+    if (e->controller) e->controller->put_ZoomFactor(e->zoomFactor);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetUserAgent(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setUserAgent expects (window, ua).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setUserAgent");
+    if (!e) return false;
+    std::string ua;
+    if (!wvExpectStrArg(vm, args[1], "setUserAgent", ua)) return false;
+    e->userAgent = ua;
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetContextMenu(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setContextMenu expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setContextMenu");
+    if (!e) return false;
+    e->contextMenuEnabled = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetDevTools(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setDevTools expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setDevTools");
+    if (!e) return false;
+    e->devToolsEnabled = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinOpenDevTools(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "openDevTools");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) e->coreWebView->OpenDevToolsWindow();
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinClearCache(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "clearCache");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        std::wstring js = L"if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }";
+        e->coreWebView->ExecuteScript(js.c_str(), nullptr);
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinClearCookies(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "clearCookies");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        ICoreWebView2_2* core2 = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_2,
+                                                     reinterpret_cast<void**>(&core2))) && core2) {
+            ICoreWebView2CookieManager* mgr = nullptr;
+            if (SUCCEEDED(core2->get_CookieManager(&mgr)) && mgr) {
+                mgr->DeleteAllCookies();
+                mgr->Release();
+            }
+            core2->Release();
+        }
+    }
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinPrintPage(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "printPage");
+    if (!e) return false;
+    webview_eval(e->wv, "window.print();");
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetStatusBar(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setStatusBar expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setStatusBar");
+    if (!e) return false;
+    e->statusBarEnabled = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetAcceleratorKeys(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setAcceleratorKeys expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setAcceleratorKeys");
+    if (!e) return false;
+    e->acceleratorKeysEnabled = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetMuted(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setMuted expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setMuted");
+    if (!e) return false;
+    e->muted = zera_asBool(args[1]);
+#ifdef _WIN32
+    applyControllerSettings(e);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinIsMuted(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "isMuted");
+    if (!e) return false;
+    bool res = e->muted;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        ICoreWebView2_8* core8 = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_8,
+                                                     reinterpret_cast<void**>(&core8))) && core8) {
+            BOOL m = FALSE;
+            if (SUCCEEDED(core8->get_IsMuted(&m))) res = (m != FALSE);
+            core8->Release();
+        }
+    }
+#endif
+    *out = zera_valBool(res);
+    return true;
+}
+
+static bool fnWinScreenshotAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "screenshot expects (window, path[, format]).");
+    WinEntry* e = requireOpenWin(vm, args[0], "screenshot");
+    if (!e) return false;
+    std::string path;
+    if (!wvExpectStrArg(vm, args[1], "screenshot(path)", path)) return false;
+    std::string fmt = "png";
+    if (argc >= 3 && zera_isString(args[2])) {
+        wvExpectStrArg(vm, args[2], "screenshot(format)", fmt);
+    }
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
+#ifdef _WIN32
+    if (!e->coreWebView) {
+        wvRejectMsgAndUnpin(vm, futPin, "WebView2 is not ready yet; await win.ready() first.");
+        *out = fut;
+        return true;
+    }
+
+    std::wstring wp = wvUtf8ToWide(path);
+    wchar_t absBuf[2048] = {};
+    DWORD absLen = GetFullPathNameW(wp.c_str(), static_cast<DWORD>(sizeof(absBuf) / sizeof(absBuf[0])), absBuf, nullptr);
+    std::wstring absPath = (absLen > 0 && absLen < 2048) ? std::wstring(absBuf, absLen) : wp;
+
+    IStream* fileStream = nullptr;
+    HRESULT hr = SHCreateStreamOnFileEx(
+        absPath.c_str(),
+        STGM_CREATE | STGM_WRITE | STGM_SHARE_DENY_WRITE,
+        FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &fileStream);
+    if (FAILED(hr) || !fileStream) {
+        wvRejectMsgAndUnpin(vm, futPin, "Failed to open screenshot output file.");
+        *out = fut;
+        return true;
+    }
+
+    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT imgFmt =
+        (fmt == "jpeg" || fmt == "jpg")
+            ? COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG
+            : COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
+
+    auto* handler = makeW1Callback<ICoreWebView2CapturePreviewCompletedHandler, HRESULT>(
+        IID_ICoreWebView2CapturePreviewCompletedHandler,
+        [futPin, fileStream, path](HRESULT err) mutable -> HRESULT {
+            if (fileStream) fileStream->Release();
+            zeraVM* v = rt().vm;
+            if (!v) return S_OK;
+            int pin = futPin;
+            if (FAILED(err)) {
+                wvRejectMsgAndUnpin(v, pin, "CapturePreview failed.");
+            } else {
+                zeraValue pVal = zera_valString(v, path.data(), static_cast<int>(path.size()));
+                zera_push(v, pVal);
+                wvResolveAndUnpin(v, pin, pVal);
+                zera_pop(v);
+            }
+            return S_OK;
+        });
+
+    hr = e->coreWebView->CapturePreview(imgFmt, fileStream, handler);
+    handler->Release();
+    if (FAILED(hr)) {
+        fileStream->Release();
+        wvRejectMsgAndUnpin(vm, futPin, "CapturePreview call failed.");
+    }
 #else
-    int w = 1920, h = 1080;
+    wvRejectMsgAndUnpin(vm, futPin, "screenshot() is currently supported on Windows WebView2.");
 #endif
-    *out = wv_pairArray(vm, w, h);
+
+    *out = fut;
     return true;
 }
 
-static bool wv_windowGetAvailableSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc; (void)args;
+static bool fnWinPrintToPdfAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "printToPdf expects (window, path).");
+    WinEntry* e = requireOpenWin(vm, args[0], "printToPdf");
+    if (!e) return false;
+    std::string path;
+    if (!wvExpectStrArg(vm, args[1], "printToPdf(path)", path)) return false;
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
 #ifdef _WIN32
-    RECT r{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
-    int w = (int)(r.right - r.left);
-    int h = (int)(r.bottom - r.top);
+    if (!e->coreWebView) {
+        wvRejectMsgAndUnpin(vm, futPin, "WebView2 is not ready yet; await win.ready() first.");
+        *out = fut;
+        return true;
+    }
+
+    ICoreWebView2_7* core7 = nullptr;
+    if (FAILED(e->coreWebView->QueryInterface(IID_ICoreWebView2_7,
+                                              reinterpret_cast<void**>(&core7))) || !core7) {
+        wvRejectMsgAndUnpin(vm, futPin, "PrintToPdf is unavailable on this WebView2 runtime.");
+        *out = fut;
+        return true;
+    }
+
+    auto* handler = makeW2Callback<ICoreWebView2PrintToPdfCompletedHandler, HRESULT, BOOL>(
+        IID_ICoreWebView2PrintToPdfCompletedHandler,
+        [futPin](HRESULT err, BOOL isSuccessful) mutable -> HRESULT {
+            zeraVM* v = rt().vm;
+            if (!v) return S_OK;
+            int pin = futPin;
+            if (FAILED(err)) {
+                wvRejectMsgAndUnpin(v, pin, "PrintToPdf failed.");
+            } else {
+                wvResolveAndUnpin(v, pin, zera_valBool(isSuccessful != FALSE));
+            }
+            return S_OK;
+        });
+
+    std::wstring wp = wvUtf8ToWide(path);
+    wchar_t absBuf[2048] = {};
+    DWORD absLen = GetFullPathNameW(wp.c_str(), static_cast<DWORD>(sizeof(absBuf) / sizeof(absBuf[0])), absBuf, nullptr);
+    std::wstring absPath = (absLen > 0 && absLen < 2048) ? std::wstring(absBuf, absLen) : wp;
+
+    HRESULT hr = core7->PrintToPdf(absPath.c_str(), nullptr, handler);
+    handler->Release();
+    core7->Release();
+    if (FAILED(hr)) {
+        wvRejectMsgAndUnpin(vm, futPin, "PrintToPdf call failed.");
+    }
 #else
-    int w = 1920, h = 1040;
+    wvRejectMsgAndUnpin(vm, futPin, "printToPdf() is currently supported on Windows WebView2.");
 #endif
-    *out = wv_pairArray(vm, w, h);
+
+    *out = fut;
     return true;
 }
 
-static bool wv_windowSetOpacity(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
+static bool fnWinClearBrowsingDataAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "clearBrowsingData");
+    if (!e) return false;
+    std::string kind = "all";
+    if (argc >= 2 && zera_isString(args[1])) {
+        wvExpectStrArg(vm, args[1], "clearBrowsingData(kind)", kind);
+    }
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
 #ifdef _WIN32
-    double op = zera_asNumber(args[1]);
-    if (op < 0.0) op = 0.0;
-    if (op > 1.0) op = 1.0;
-    HWND hwnd = wv_getHwnd(ctx->wv);
-    SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED);
-    SetLayeredWindowAttributes(hwnd, 0, (BYTE)(op * 255.0), LWA_ALPHA);
+    if (!e->coreWebView) {
+        wvRejectMsgAndUnpin(vm, futPin, "WebView2 is not ready yet; await win.ready() first.");
+        *out = fut;
+        return true;
+    }
+
+    COREWEBVIEW2_BROWSING_DATA_KINDS flags = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE;
+    if      (kind == "cache")   flags = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE);
+    else if (kind == "cookies") flags = COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES;
+    else if (kind == "history") flags = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
+        COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY);
+    else if (kind == "storage") flags = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
+        COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE | COREWEBVIEW2_BROWSING_DATA_KINDS_INDEXED_DB |
+        COREWEBVIEW2_BROWSING_DATA_KINDS_LOCAL_STORAGE);
+
+    ICoreWebView2_13* core13 = nullptr;
+    ICoreWebView2Profile* prof = nullptr;
+    ICoreWebView2Profile2* prof2 = nullptr;
+    if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_13, reinterpret_cast<void**>(&core13))) &&
+        core13 && SUCCEEDED(core13->get_Profile(&prof)) && prof &&
+        SUCCEEDED(prof->QueryInterface(IID_ICoreWebView2Profile2, reinterpret_cast<void**>(&prof2))) && prof2) {
+        auto* handler = makeW1Callback<ICoreWebView2ClearBrowsingDataCompletedHandler, HRESULT>(
+            IID_ICoreWebView2ClearBrowsingDataCompletedHandler,
+            [futPin](HRESULT err) mutable -> HRESULT {
+                zeraVM* v = rt().vm;
+                if (!v) return S_OK;
+                int pin = futPin;
+                if (FAILED(err)) wvRejectMsgAndUnpin(v, pin, "ClearBrowsingData failed.");
+                else wvResolveAndUnpin(v, pin, zera_valBool(true));
+                return S_OK;
+            });
+        HRESULT hr = prof2->ClearBrowsingData(flags, handler);
+        handler->Release();
+        prof2->Release();
+        prof->Release();
+        core13->Release();
+        if (FAILED(hr)) wvRejectMsgAndUnpin(vm, futPin, "ClearBrowsingData call failed.");
+    } else {
+        if (prof2) prof2->Release();
+        if (prof) prof->Release();
+        if (core13) core13->Release();
+        wvResolveAndUnpin(vm, futPin, zera_valBool(false));
+    }
+#else
+    wvResolveAndUnpin(vm, futPin, zera_valBool(false));
 #endif
-    *out = zera_valNull();
+
+    *out = fut;
     return true;
 }
 
-static bool wv_windowSetUserAgent(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* ua = zera_asCString(args[1]);
-    if (ua == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "userAgent must be a string.");
+static bool fnWinCookiesAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "cookies");
+    if (!e) return false;
+    std::string url;
+    if (argc >= 2 && zera_isString(args[1])) {
+        wvExpectStrArg(vm, args[1], "cookies(url)", url);
+    }
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
 #ifdef _WIN32
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2* wv2 = NULL;
-        if (SUCCEEDED(ctrl->get_CoreWebView2(&wv2)) && wv2 != NULL) {
-            ICoreWebView2Settings* settings = NULL;
-            if (SUCCEEDED(wv2->get_Settings(&settings)) && settings != NULL) {
-                static const IID localSettings2 = {0xee9a0f68,0xf46c,0x4e32,{0xac,0x23,0xef,0x8c,0xac,0x22,0x4d,0x2a}};
-                ICoreWebView2Settings2* s2 = NULL;
-                if (SUCCEEDED(settings->QueryInterface(localSettings2, (void**)&s2)) && s2 != NULL) {
-                    s2->put_UserAgent(wv_utf8ToWide(ua).c_str());
-                    s2->Release();
+    if (!e->coreWebView) {
+        wvRejectMsgAndUnpin(vm, futPin, "WebView2 is not ready yet; await win.ready() first.");
+        *out = fut;
+        return true;
+    }
+    ICoreWebView2_2* core2 = nullptr;
+    ICoreWebView2CookieManager* mgr = nullptr;
+    if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_2, reinterpret_cast<void**>(&core2))) &&
+        core2 && SUCCEEDED(core2->get_CookieManager(&mgr)) && mgr) {
+        auto* handler = makeW2Callback<ICoreWebView2GetCookiesCompletedHandler, HRESULT, ICoreWebView2CookieList*>(
+            IID_ICoreWebView2GetCookiesCompletedHandler,
+            [futPin](HRESULT err, ICoreWebView2CookieList* list) mutable -> HRESULT {
+                zeraVM* v = rt().vm;
+                if (!v) return S_OK;
+                int pin = futPin;
+                if (FAILED(err) || !list) {
+                    wvRejectMsgAndUnpin(v, pin, "GetCookies failed.");
+                    return S_OK;
                 }
-                settings->Release();
-            }
-            wv2->Release();
-        }
-    }
-#endif
-    *out = zera_valNull();
-    return true;
-}
+                zeraValue arr = zera_valArray(v);
+                zera_push(v, arr);
+                UINT32 count = 0;
+                list->get_Count(&count);
+                for (UINT32 i = 0; i < count; i++) {
+                    ICoreWebView2Cookie* ck = nullptr;
+                    if (FAILED(list->GetValueAtIndex(i, &ck)) || !ck) continue;
+                    zeraValue m = zera_valMap(v);
+                    zera_push(v, m);
 
-static bool wv_callDevToolsNoArg(WvWindowContext* ctx, const wchar_t* method) {
-#ifdef _WIN32
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2* wv2 = NULL;
-        if (SUCCEEDED(ctrl->get_CoreWebView2(&wv2)) && wv2 != NULL) {
-            wv2->CallDevToolsProtocolMethod(method, L"{}", NULL);
-            wv2->Release();
-            return true;
-        }
+                    auto setW = [&](const char* k, LPWSTR w) {
+                        std::string s = w ? wvWideToUtf8(w) : "";
+                        if (w) CoTaskMemFree(w);
+                        zeraValue sv = zera_valString(v, s.data(), static_cast<int>(s.size()));
+                        zera_push(v, sv);
+                        zera_mapSetStr(v, m, k, sv);
+                        zera_pop(v);
+                    };
+                    LPWSTR wn = nullptr, wv = nullptr, wd = nullptr, wp = nullptr;
+                    ck->get_Name(&wn);   setW("name", wn);
+                    ck->get_Value(&wv);  setW("value", wv);
+                    ck->get_Domain(&wd); setW("domain", wd);
+                    ck->get_Path(&wp);   setW("path", wp);
+
+                    BOOL httpOnly = FALSE, secure = FALSE, sess = FALSE;
+                    ck->get_IsHttpOnly(&httpOnly);
+                    ck->get_IsSecure(&secure);
+                    ck->get_IsSession(&sess);
+                    zera_mapSetStr(v, m, "isHttpOnly", zera_valBool(httpOnly != FALSE));
+                    zera_mapSetStr(v, m, "isSecure", zera_valBool(secure != FALSE));
+                    zera_mapSetStr(v, m, "isSession", zera_valBool(sess != FALSE));
+
+                    zera_arrayAppend(v, arr, m);
+                    zera_pop(v); // m
+                    ck->Release();
+                }
+                wvResolveAndUnpin(v, pin, arr);
+                zera_pop(v); // arr
+                return S_OK;
+            });
+        HRESULT hr = mgr->GetCookies(url.empty() ? nullptr : wvUtf8ToWide(url).c_str(), handler);
+        handler->Release();
+        mgr->Release();
+        core2->Release();
+        if (FAILED(hr)) wvRejectMsgAndUnpin(vm, futPin, "GetCookies call failed.");
+    } else {
+        if (mgr) mgr->Release();
+        if (core2) core2->Release();
+        wvRejectMsgAndUnpin(vm, futPin, "CookieManager is unavailable.");
     }
 #else
-    (void)ctx; (void)method;
+    wvResolveAndUnpin(vm, futPin, zera_valArray(vm));
 #endif
-    return false;
-}
 
-static bool wv_windowClearCache(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    wv_callDevToolsNoArg(ctx, L"Network.clearCache");
-    *out = zera_valNull();
+    *out = fut;
     return true;
 }
 
-static bool wv_windowClearCookies(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    wv_callDevToolsNoArg(ctx, L"Network.clearBrowserCookies");
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowPrint(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    webview_eval(ctx->wv, "window.print()");
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowNavigate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* url = zera_asCString(args[1]);
-    if (url == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "url must be a string.");
-    ctx->currentUrl = url;
-    ctx->hasNavigated = true;
-    ctx->canGoForward = false;
-    webview_navigate(ctx->wv, url);
-    webview_dispatch(ctx->wv, wv_dispatchNavOrLoad,
-                     new WvNavDispatchData{ ctx->id, false, ctx->currentUrl });
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowSetHtml(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* html = zera_asCString(args[1]);
-    if (html == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "html must be a string.");
-    ctx->currentUrl = "about:blank";
-    ctx->hasNavigated = true;
-    webview_set_html(ctx->wv, html);
-    webview_dispatch(ctx->wv, wv_dispatchNavOrLoad,
-                     new WvNavDispatchData{ ctx->id, true, "about:blank" });
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowEval(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* js = zera_asCString(args[1]);
-    if (js == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "js must be a string.");
-    webview_eval(ctx->wv, js);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowInit(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* js = zera_asCString(args[1]);
-    if (js == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "js must be a string.");
-    webview_init(ctx->wv, js);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowReload(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    webview_eval(ctx->wv, "location.reload()");
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowGoBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    ctx->canGoForward = true;
-    webview_eval(ctx->wv, "history.back()");
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    ctx->canGoForward = false;
-    webview_eval(ctx->wv, "history.forward()");
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowCanGoBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    *out = zera_valBool(ctx->hasNavigated);
-    return true;
-}
-
-static bool wv_windowCanGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    *out = zera_valBool(ctx->canGoForward);
-    return true;
-}
-
-static bool wv_windowSetZoomLevel(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    ctx->zoomLevel = zera_asNumber(args[1]);
-    char buf[64];
-    snprintf(buf, sizeof(buf), "document.body.style.zoom = '%f'", ctx->zoomLevel);
-    webview_eval(ctx->wv, buf);
-    *out = zera_valNull();
-    return true;
-}
-
-static bool wv_windowGetZoomLevel(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    *out = zera_valFloat(ctx->zoomLevel);
-    return true;
-}
-
-static bool wv_windowOpenDevTools(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-#ifdef _WIN32
-    wv_pumpMessages();
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2* wv2 = NULL;
-        if (SUCCEEDED(ctrl->get_CoreWebView2(&wv2)) && wv2 != NULL) {
-            wv2->OpenDevToolsWindow();
-            wv2->Release();
-        }
+static bool fnWinSetCookie(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isMap(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setCookie expects (window, { name, value, domain[, path, httpOnly, secure] }).");
     }
-#endif
-    *out = zera_valNull();
-    return true;
-}
+    WinEntry* e = requireOpenWin(vm, args[0], "setCookie");
+    if (!e) return false;
 
-static bool wv_windowGetUrl(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    *out = zera_valCString(vm, ctx->currentUrl.c_str());
-    return true;
-}
+    std::string name   = wvMapStr(args[1], "name", "");
+    std::string value  = wvMapStr(args[1], "value", "");
+    std::string domain = wvMapStr(args[1], "domain", "");
+    std::string path   = wvMapStr(args[1], "path", "/");
+    if (name.empty() || domain.empty()) {
+        return zera_throwError(vm, ZERA_ERR_VALUE, "setCookie requires non-empty 'name' and 'domain'.");
+    }
 
-static bool wv_windowSetContextMenu(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    bool enabled = zera_asBool(args[1]);
 #ifdef _WIN32
-    wv_pumpMessages();
-    auto* ctrl = (ICoreWebView2Controller*)webview_get_native_handle(
-        ctx->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
-    if (ctrl != NULL) {
-        ICoreWebView2* wv2 = NULL;
-        if (SUCCEEDED(ctrl->get_CoreWebView2(&wv2)) && wv2 != NULL) {
-            ICoreWebView2Settings* settings = NULL;
-            if (SUCCEEDED(wv2->get_Settings(&settings)) && settings != NULL) {
-                settings->put_AreDefaultContextMenusEnabled(enabled ? TRUE : FALSE);
-                settings->Release();
+    if (e->coreWebView) {
+        ICoreWebView2_2* core2 = nullptr;
+        ICoreWebView2CookieManager* mgr = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_2, reinterpret_cast<void**>(&core2))) &&
+            core2 && SUCCEEDED(core2->get_CookieManager(&mgr)) && mgr) {
+            ICoreWebView2Cookie* ck = nullptr;
+            if (SUCCEEDED(mgr->CreateCookie(
+                    wvUtf8ToWide(name).c_str(),
+                    wvUtf8ToWide(value).c_str(),
+                    wvUtf8ToWide(domain).c_str(),
+                    wvUtf8ToWide(path).c_str(), &ck)) && ck) {
+                ck->put_IsHttpOnly(wvMapBool(args[1], "httpOnly", false) ? TRUE : FALSE);
+                ck->put_IsSecure(wvMapBool(args[1], "secure", false) ? TRUE : FALSE);
+                mgr->AddOrUpdateCookie(ck);
+                ck->Release();
             }
-            wv2->Release();
+            mgr->Release();
         }
+        if (core2) core2->Release();
     }
 #endif
-    *out = zera_valNull();
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-static bool wv_windowBind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* name = zera_asCString(args[1]);
-    if (name == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "Binding name must be a string.");
-
-    auto* bd = new WvBindData{ ctx->id, vm, std::string(name) };
-    {
-        std::lock_guard<std::mutex> lock(g_wvBindMutex);
-        g_wvBindRecords.push_back(bd);
+static bool fnWinDeleteCookies(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "deleteCookies expects (window, name[, url]).");
+    WinEntry* e = requireOpenWin(vm, args[0], "deleteCookies");
+    if (!e) return false;
+    std::string name, url;
+    if (!wvExpectStrArg(vm, args[1], "deleteCookies(name)", name)) return false;
+    if (argc >= 3 && zera_isString(args[2])) {
+        wvExpectStrArg(vm, args[2], "deleteCookies(url)", url);
     }
-    webview_bind(ctx->wv, name, wv_bindHandler, bd);
-    *out = zera_valNull();
+
+#ifdef _WIN32
+    if (e->coreWebView) {
+        ICoreWebView2_2* core2 = nullptr;
+        ICoreWebView2CookieManager* mgr = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_2, reinterpret_cast<void**>(&core2))) &&
+            core2 && SUCCEEDED(core2->get_CookieManager(&mgr)) && mgr) {
+            mgr->DeleteCookies(wvUtf8ToWide(name).c_str(),
+                               url.empty() ? nullptr : wvUtf8ToWide(url).c_str());
+            mgr->Release();
+        }
+        if (core2) core2->Release();
+    }
+#endif
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-static bool wv_windowUnbind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    (void)argc;
-    WvWindowContext* ctx = NULL;
-    if (!wv_getWindow(vm, args[0], &ctx)) return false;
-    const char* name = zera_asCString(args[1]);
-    if (name == NULL) return zera_throwError(vm, ZERA_ERR_TYPE, "Binding name must be a string.");
-    webview_unbind(ctx->wv, name);
-    *out = zera_valNull();
+static bool fnWinInitScript(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "initScript expects (window, js).");
+    WinEntry* e = requireOpenWin(vm, args[0], "initScript");
+    if (!e) return false;
+    std::string js;
+    if (!wvExpectStrArg(vm, args[1], "initScript", js)) return false;
+    webview_init(e->wv, js.c_str());
+    *out = ZERA_NULL_VAL;
     return true;
 }
 
-bool wv_registerWindow(zeraVM* vm, zeraObjModule* mod) {
-    static const zeraModuleEntry entries[] = {
-        ZERA_MODULE_FN("windowCreate",                wv_windowCreate,                12),
-        ZERA_MODULE_FN("windowDestroy",               wv_windowDestroy,               1),
-        ZERA_MODULE_FN("windowSetVirtualHostMapping", wv_windowSetVirtualHostMapping, 3),
-        ZERA_MODULE_FN("windowSetTitle",              wv_windowSetTitle,              2),
-        ZERA_MODULE_FN("windowGetTitle",              wv_windowGetTitle,              1),
-        ZERA_MODULE_FN("windowSetSize",               wv_windowSetSize,               3),
-        ZERA_MODULE_FN("windowGetSize",               wv_windowGetSize,               1),
-        ZERA_MODULE_FN("windowSetPosition",           wv_windowSetPosition,           3),
-        ZERA_MODULE_FN("windowGetPosition",           wv_windowGetPosition,           1),
-        ZERA_MODULE_FN("windowMinimize",              wv_windowMinimize,              1),
-        ZERA_MODULE_FN("windowMaximize",              wv_windowMaximize,              1),
-        ZERA_MODULE_FN("windowRestore",               wv_windowRestore,               1),
-        ZERA_MODULE_FN("windowHide",                  wv_windowHide,                  1),
-        ZERA_MODULE_FN("windowShow",                  wv_windowShow,                  1),
-        ZERA_MODULE_FN("windowFocus",                 wv_windowFocus,                 1),
-        ZERA_MODULE_FN("windowIsMaximized",           wv_windowIsMaximized,           1),
-        ZERA_MODULE_FN("windowIsMinimized",           wv_windowIsMinimized,           1),
-        ZERA_MODULE_FN("windowIsVisible",             wv_windowIsVisible,             1),
-        ZERA_MODULE_FN("windowIsFocused",             wv_windowIsFocused,             1),
-        ZERA_MODULE_FN("windowSetResizable",          wv_windowSetResizable,          2),
-        ZERA_MODULE_FN("windowSetMinSize",            wv_windowSetMinSize,            3),
-        ZERA_MODULE_FN("windowSetMaxSize",            wv_windowSetMaxSize,            3),
-        ZERA_MODULE_FN("windowSetBackgroundColor",    wv_windowSetBackgroundColor,    5),
-        ZERA_MODULE_FN("windowSetDarkMode",           wv_windowSetDarkMode,           2),
-        ZERA_MODULE_FN("windowSetFullscreen",         wv_windowSetFullscreen,         2),
-        ZERA_MODULE_FN("windowIsFullscreen",          wv_windowIsFullscreen,          1),
-        ZERA_MODULE_FN("windowSetAlwaysOnTop",        wv_windowSetAlwaysOnTop,        2),
-        ZERA_MODULE_FN("windowCenter",                wv_windowCenter,                1),
-        ZERA_MODULE_FN("windowSetIcon",               wv_windowSetIcon,               2),
-        ZERA_MODULE_FN("windowStartDragging",         wv_windowStartDragging,         1),
-        ZERA_MODULE_FN("windowFlash",                 wv_windowFlash,                 2),
-        ZERA_MODULE_FN("windowGetScreenSize",         wv_windowGetScreenSize,         0),
-        ZERA_MODULE_FN("windowGetAvailableSize",      wv_windowGetAvailableSize,      0),
-        ZERA_MODULE_FN("windowSetOpacity",            wv_windowSetOpacity,            2),
-        ZERA_MODULE_FN("windowSetUserAgent",          wv_windowSetUserAgent,          2),
-        ZERA_MODULE_FN("windowClearCache",            wv_windowClearCache,            1),
-        ZERA_MODULE_FN("windowClearCookies",          wv_windowClearCookies,          1),
-        ZERA_MODULE_FN("windowPrint",                 wv_windowPrint,                 1),
-        ZERA_MODULE_FN("windowNavigate",              wv_windowNavigate,              2),
-        ZERA_MODULE_FN("windowSetHtml",               wv_windowSetHtml,               2),
-        ZERA_MODULE_FN("windowEval",                  wv_windowEval,                  2),
-        ZERA_MODULE_FN("windowInit",                  wv_windowInit,                  2),
-        ZERA_MODULE_FN("windowReload",                wv_windowReload,                1),
-        ZERA_MODULE_FN("windowGoBack",                wv_windowGoBack,                1),
-        ZERA_MODULE_FN("windowGoForward",             wv_windowGoForward,             1),
-        ZERA_MODULE_FN("windowCanGoBack",             wv_windowCanGoBack,             1),
-        ZERA_MODULE_FN("windowCanGoForward",          wv_windowCanGoForward,          1),
-        ZERA_MODULE_FN("windowSetZoomLevel",          wv_windowSetZoomLevel,          2),
-        ZERA_MODULE_FN("windowGetZoomLevel",          wv_windowGetZoomLevel,          1),
-        ZERA_MODULE_FN("windowOpenDevTools",          wv_windowOpenDevTools,          1),
-        ZERA_MODULE_FN("windowGetUrl",                wv_windowGetUrl,                1),
-        ZERA_MODULE_FN("windowSetContextMenu",        wv_windowSetContextMenu,        2),
-        ZERA_MODULE_FN("windowBind",                  wv_windowBind,                  2),
-        ZERA_MODULE_FN("windowUnbind",                wv_windowUnbind,                2),
+static bool fnWinExec(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "exec expects (window, js).");
+    WinEntry* e = requireOpenWin(vm, args[0], "exec");
+    if (!e) return false;
+    std::string js;
+    if (!wvExpectStrArg(vm, args[1], "exec", js)) return false;
+    webview_eval(e->wv, js.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinEvalAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "eval expects (window, js).");
+    WinEntry* e = requireOpenWin(vm, args[0], "eval");
+    if (!e) return false;
+    std::string js;
+    if (!wvExpectStrArg(vm, args[1], "eval", js)) return false;
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
+#ifdef _WIN32
+    if (e->ready && e->coreWebView) {
+        executeScriptWithFuture(e, js, futPin);
+    } else {
+        e->queuedEvals.push_back(PendingEval{ 0, std::move(js), futPin });
+    }
+#else
+    webview_eval(e->wv, js.c_str());
+    wvResolveAndUnpin(vm, futPin, ZERA_NULL_VAL);
+#endif
+
+    *out = fut;
+    return true;
+}
+
+static bool fnWinBind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3 || !zera_isCallable(args[2])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "bind expects (window, name, callback).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "bind");
+    if (!e) return false;
+    std::string name;
+    if (!wvExpectStrArg(vm, args[1], "bind(name)", name)) return false;
+
+    auto existing = e->boundPins.find(name);
+    if (existing != e->boundPins.end()) {
+        wvUnpin(vm, existing->second);
+        e->boundPins.erase(existing);
+        webview_unbind(e->wv, name.c_str());
+    }
+
+    e->boundPins[name] = wvPin(vm, args[2]);
+    // Cookie kept minimal and reclaimed alongside `unbind` or process exit; bound functions are long-lived per window.
+    auto* cookie = new BindCookie{ e->id, name };
+    webview_bind(e->wv, name.c_str(), onJsBindInvoke, cookie);
+
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinUnbind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "unbind expects (window, name).");
+    WinEntry* e = requireOpenWin(vm, args[0], "unbind");
+    if (!e) return false;
+    std::string name;
+    if (!wvExpectStrArg(vm, args[1], "unbind", name)) return false;
+    auto it = e->boundPins.find(name);
+    if (it != e->boundPins.end()) {
+        wvUnpin(vm, it->second);
+        e->boundPins.erase(it);
+        webview_unbind(e->wv, name.c_str());
+    }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinResolveBind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 4 || !zera_isBool(args[2])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "resolveBind expects (window, seq, ok, value).");
+    }
+    int64_t id = 0;
+    if (!extractWinId(vm, args[0], "resolveBind", &id)) return false;
+    WinEntry* e = wvFindWindow(id);
+    if (!e || e->closed) {
+        *out = ZERA_NULL_VAL;
+        return true;
+    }
+    std::string seq;
+    if (!wvExpectStrArg(vm, args[1], "resolveBind(seq)", seq)) return false;
+    bool ok = zera_asBool(args[2]);
+    std::string payload = wvZeraToJson(vm, args[3]);
+    webview_return(e->wv, seq.c_str(), ok ? 0 : 1, payload.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinEmit(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "emit expects (window, event[, data]).");
+    WinEntry* e = requireOpenWin(vm, args[0], "emit");
+    if (!e) return false;
+    std::string ev;
+    if (!wvExpectStrArg(vm, args[1], "emit(event)", ev)) return false;
+    zeraValue data = (argc >= 3) ? args[2] : ZERA_NULL_VAL;
+    std::string js = "window.zera && window.zera.__dispatch(" +
+                     wvJsonQuote(ev) + "," + wvZeraToJson(vm, data) + ");";
+    webview_eval(e->wv, js.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinOnEvent(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "onEvent expects (window, event, callbackOrNull).");
+    WinEntry* e = requireOpenWin(vm, args[0], "onEvent");
+    if (!e) return false;
+    std::string ev;
+    if (!wvExpectStrArg(vm, args[1], "onEvent", ev)) return false;
+    zeraValue cb = args[2];
+    if (!zera_isNull(cb) && !zera_isCallable(cb)) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "onEvent expects a function or Null.");
+    }
+
+    int* slot = nullptr;
+    if      (ev == "ready")    slot = &e->onReadyPin;
+    else if (ev == "load")     slot = &e->onLoadPin;
+    else if (ev == "navigate") slot = &e->onNavigatePin;
+    else if (ev == "title")    slot = &e->onTitlePin;
+    else if (ev == "move")     slot = &e->onMovePin;
+    else if (ev == "resize")   slot = &e->onResizePin;
+    else if (ev == "focus")    slot = &e->onFocusPin;
+    else if (ev == "blur")     slot = &e->onBlurPin;
+    else if (ev == "maximize")   slot = &e->onMaximizePin;
+    else if (ev == "minimize")   slot = &e->onMinimizePin;
+    else if (ev == "restore")    slot = &e->onRestorePin;
+    else if (ev == "close")      slot = &e->onClosePin;
+    else if (ev == "newWindow")  slot = &e->onNewWindowPin;
+    else if (ev == "download")   slot = &e->onDownloadPin;
+    else if (ev == "permission") slot = &e->onPermissionPin;
+    else {
+        return zera_throwError(vm, ZERA_ERR_VALUE, "Unknown window event '%s'.", ev.c_str());
+    }
+
+    wvReplacePin(vm, *slot, cb);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinRun(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "run expects window.");
+    WinEntry* e = requireOpenWin(vm, args[0], "run");
+    if (!e) return false;
+    wvEnsureRuntime(vm);
+    zeraValue dummy = ZERA_NULL_VAL;
+    if (!zera_loopRun(vm, ZERA_NULL_VAL, &dummy)) return false;
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinRunAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 1) return zera_throwError(vm, ZERA_ERR_TYPE, "runAsync expects window.");
+    int64_t id = 0;
+    if (!extractWinId(vm, args[0], "runAsync", &id)) return false;
+    wvEnsureRuntime(vm);
+
+    zeraValue fut = zera_newFuture(vm);
+    WinEntry* e = wvFindWindow(id);
+    if (!e || e->closed) {
+        zera_push(vm, fut);
+        zera_resolveFuture(vm, fut, ZERA_NULL_VAL);
+        zera_pop(vm);
+    } else {
+        zera_push(vm, fut);
+        e->runFuturePins.push_back(wvPin(vm, fut));
+        zera_pop(vm);
+    }
+    *out = fut;
+    return true;
+}
+
+static bool fnAppRun(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    wvEnsureRuntime(vm);
+    if (!wvHasPendingWork()) {
+        *out = ZERA_NULL_VAL;
+        return true;
+    }
+    zeraValue dummy = ZERA_NULL_VAL;
+    if (!zera_loopRun(vm, ZERA_NULL_VAL, &dummy)) return false;
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnAppRunAsync(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    wvEnsureRuntime(vm);
+    zeraValue fut = zera_newFuture(vm);
+    if (!wvHasPendingWork()) {
+        zera_push(vm, fut);
+        zera_resolveFuture(vm, fut, ZERA_NULL_VAL);
+        zera_pop(vm);
+    } else {
+        zera_push(vm, fut);
+        rt().appRunFuturePins.push_back(wvPin(vm, fut));
+        zera_pop(vm);
+    }
+    *out = fut;
+    return true;
+}
+
+static bool fnAppQuit(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    (void)vm;
+    rt().quitRequested = true;
+    wvCloseAllWindows();
+    wvCleanupAllTrays();
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnVersion(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    const webview_version_info_t* v = webview_version();
+    std::string ver = v ? v->version_number : "0.12.0";
+    *out = zera_valString(vm, ver.data(), static_cast<int>(ver.size()));
+    return true;
+}
+
+void wvRegisterWindowFns(std::vector<zeraModuleEntry>& out) {
+    auto add = [&](const char* name, zeraBuiltinFn fn, int arity) {
+        out.push_back(zeraModuleEntry{ name, arity, fn, false, ZERA_NULL_VAL });
     };
-    return zera_moduleExportEntries(vm, mod, entries, (int)(sizeof(entries) / sizeof(entries[0])));
+    add("setRuntimeHelpers",    fnSetRuntimeHelpers,    2);
+    add("winCreate",            fnWinCreate,            -1);
+    add("winSetAsyncBindHelper",fnWinSetAsyncBindHelper,2);
+    add("winReadyFuture",       fnWinReadyFuture,       1);
+    add("winShow",              fnWinShow,              1);
+    add("winHide",              fnWinHide,              1);
+    add("winFocus",             fnWinFocus,             1);
+    add("winClose",             fnWinClose,             1);
+    add("winIsClosed",          fnWinIsClosed,          1);
+    add("winIsVisible",         fnWinIsVisible,         1);
+    add("winIsFocused",         fnWinIsFocused,         1);
+    add("winGetTitle",          fnWinGetTitle,          1);
+    add("winSetTitle",          fnWinSetTitle,          2);
+    add("winGetSize",           fnWinGetSize,           1);
+    add("winSetSize",           fnWinSetSize,           3);
+    add("winSetMinSize",        fnWinSetMinSize,        3);
+    add("winSetMaxSize",        fnWinSetMaxSize,        3);
+    add("winGetPosition",       fnWinGetPosition,       1);
+    add("winSetPosition",       fnWinSetPosition,       3);
+    add("winCenter",            fnWinCenter,            1);
+    add("winSetResizable",      fnWinSetResizable,      2);
+    add("winMinimize",          fnWinMinimize,          1);
+    add("winMaximize",          fnWinMaximize,          1);
+    add("winRestore",           fnWinRestore,           1);
+    add("winIsMinimized",       fnWinIsMinimized,       1);
+    add("winIsMaximized",       fnWinIsMaximized,       1);
+    add("winSetFullscreen",     fnWinSetFullscreen,     2);
+    add("winIsFullscreen",      fnWinIsFullscreen,      1);
+    add("winSetAlwaysOnTop",    fnWinSetAlwaysOnTop,    2);
+    add("winIsAlwaysOnTop",     fnWinIsAlwaysOnTop,     1);
+    add("winFlash",             fnWinFlash,             -1);
+    add("winStartDrag",         fnWinStartDrag,         1);
+    add("winScreen",            fnWinScreen,            1);
+    add("winSetDarkMode",       fnWinSetDarkMode,       2);
+    add("winSetOpacity",        fnWinSetOpacity,        2);
+    add("winSetBackground",     fnWinSetBackground,     -1);
+    add("winSetIcon",           fnWinSetIcon,           2);
+    add("winSetHtml",           fnWinSetHtml,           2);
+    add("winNavigate",          fnWinNavigate,          2);
+    add("winServeFolder",       fnWinServeFolder,       3);
+    add("winOnRequest",         fnWinOnRequest,         3);
+    add("winReload",            fnWinReload,            1);
+    add("winStop",              fnWinStop,              1);
+    add("winBack",              fnWinBack,              1);
+    add("winForward",           fnWinForward,           1);
+    add("winCanGoBack",         fnWinCanGoBack,         1);
+    add("winCanGoForward",      fnWinCanGoForward,      1);
+    add("winUrl",               fnWinUrl,               1);
+    add("winPageTitle",         fnWinPageTitle,         1);
+    add("winZoom",              fnWinZoom,              1);
+    add("winSetZoom",           fnWinSetZoom,           2);
+    add("winSetUserAgent",      fnWinSetUserAgent,      2);
+    add("winSetContextMenu",    fnWinSetContextMenu,    2);
+    add("winSetDevTools",       fnWinSetDevTools,       2);
+    add("winOpenDevTools",      fnWinOpenDevTools,      1);
+    add("winClearCache",        fnWinClearCache,        1);
+    add("winClearCookies",      fnWinClearCookies,      1);
+    add("winPrintPage",         fnWinPrintPage,         1);
+    add("winSetStatusBar",      fnWinSetStatusBar,      2);
+    add("winSetAcceleratorKeys",fnWinSetAcceleratorKeys,2);
+    add("winSetMuted",          fnWinSetMuted,          2);
+    add("winIsMuted",           fnWinIsMuted,           1);
+    add("winScreenshotAsync",   fnWinScreenshotAsync,   -1);
+    add("winPrintToPdfAsync",   fnWinPrintToPdfAsync,   2);
+    add("winClearBrowsingDataAsync", fnWinClearBrowsingDataAsync, -1);
+    add("winCookiesAsync",      fnWinCookiesAsync,      -1);
+    add("winSetCookie",         fnWinSetCookie,         2);
+    add("winDeleteCookies",     fnWinDeleteCookies,     -1);
+    add("winInitScript",        fnWinInitScript,        2);
+    add("winExec",              fnWinExec,              2);
+    add("winEvalAsync",         fnWinEvalAsync,         2);
+    add("winBind",              fnWinBind,              3);
+    add("winUnbind",            fnWinUnbind,            2);
+    add("winResolveBind",       fnWinResolveBind,       4);
+    add("winEmit",              fnWinEmit,              -1);
+    add("winOnEvent",           fnWinOnEvent,           3);
+    add("winRun",               fnWinRun,               1);
+    add("winRunAsync",          fnWinRunAsync,          1);
+    add("appRun",               fnAppRun,               0);
+    add("appRunAsync",          fnAppRunAsync,          0);
+    add("appQuit",              fnAppQuit,              0);
+    add("version",              fnVersion,              0);
 }
+
+} // namespace zwv

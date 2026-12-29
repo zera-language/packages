@@ -1,49 +1,41 @@
-# WebView Desktop Application Framework for Zera
-# Unified package entrypoint exporting classes, factory functions, dialogs, and utilities.
+import "./native" as native
+import "./window" as winMod
+import "./os_ui" as uiMod
 
-import "./native.zera" as native
-import "./utils.zera" as utils
-import "./app.zera" as appMod
-import "./window.zera" as windowMod
-import "./bridge.zera" as bridgeMod
-import "./dialogs.zera" as dialogsMod
-import "./menu.zera" as menuMod
-import "./tray.zera" as trayMod
-import "./notification.zera" as notifMod
-import "./protocol.zera" as protocolMod
+let Window = winMod.Window
+let Menu   = uiMod.Menu
+let Tray   = uiMod.Tray
 
-let VERSION      = native._wv.VERSION
-let App          = appMod.App
-let Window       = windowMod.Window
-let Bridge       = bridgeMod.Bridge
-let Menu         = menuMod.Menu
-let Tray         = trayMod.Tray
-let Notification = notifMod.Notification
+fn open(options = {}):
+    let w = new Window(options)
+    w.show()
+    return w
+end
+
+fn run():
+    native.appRun()
+end
+
+fn runAsync():
+    return native.appRunAsync()
+end
+
+fn quit():
+    native.appQuit()
+end
 
 fn version():
-    return VERSION
+    return native.version()
 end
 
-fn createWindow(options = {}):
-    return new App(options)
-end
-
-fn createApp(options = {}):
-    return new App(options)
-end
-
-let createMenu          = menuMod.createMenu
-let createTray          = trayMod.createTray
-let notify              = notifMod.notify
-let showMessageBox      = dialogsMod.showMessageBox
-let showOpenFileDialog  = dialogsMod.showOpenFileDialog
-let showSaveFileDialog  = dialogsMod.showSaveFileDialog
-let showOpenFolderDialog = dialogsMod.showOpenFolderDialog
-let showColorPicker     = dialogsMod.showColorPicker
-let registerProtocol    = protocolMod.registerProtocol
-let unregisterProtocol  = protocolMod.unregisterProtocol
-let registeredProtocols = protocolMod.registeredProtocols
-let setLogLevel         = utils.setLogLevel
-let setLogColors        = utils.setLogColors
-let setLogFile          = utils.setLogFile
-let log                 = utils.sysLog
+let alert                 = uiMod.alert
+let confirm               = uiMod.confirm
+let messageBox            = uiMod.messageBox
+let openFile              = uiMod.openFile
+let openFiles             = uiMod.openFiles
+let saveFile              = uiMod.saveFile
+let pickFolder            = uiMod.pickFolder
+let pickColor             = uiMod.pickColor
+let notify                = uiMod.notify
+let requestSingleInstance = uiMod.requestSingleInstance
+let focusWindow           = uiMod.focusWindow

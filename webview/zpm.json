@@ -1,8 +1,7 @@
 {
   "name": "webview",
   "version": "1.0.0",
-  "type": "native",
-  "description": "Comprehensive cross-platform desktop WebView framework for Zera (Windows WebView2, Linux WebKitGTK, macOS WebKit) with bidirectional JS bridge, dialogs, menus, system tray, and async Event Loop integration.",
+  "description": "Cross-platform desktop WebView package for Zera with WebView2/WebKit, first-class async/await Future integration, bidirectional JS bridge, dialogs, menus, and system tray.",
   "author": {
     "name": "Harizi Riyadh",
     "email": "hariziriyadh@gmail.com"
