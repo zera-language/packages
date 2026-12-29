@@ -28,6 +28,14 @@ fn version():
     return native.version()
 end
 
+fn windows():
+    return winMod.activeWindows()
+end
+
+fn get(id):
+    return winMod.getWindow(id)
+end
+
 let alert                 = uiMod.alert
 let confirm               = uiMod.confirm
 let messageBox            = uiMod.messageBox

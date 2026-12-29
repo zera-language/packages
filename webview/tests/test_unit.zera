@@ -29,11 +29,20 @@ assert.isTrue(sz["width"] > 0)
 assert.isTrue(sz["height"] > 0)
 
 win.minSize(400, 300)
+win.setMinSize(420, 320)
 win.maxSize(1600, 1200)
+win.setMaxSize(1680, 1200)
 win.setPosition(120, 80)
 let pos = win.position()
 assert.equal(pos["x"], 120)
 assert.equal(pos["y"], 80)
+
+let wins = webview.windows()
+assert.isTrue(wins.len() >= 1)
+assert.notNull(webview.get(win.id()))
+let st = win.info()
+assert.equal(st["id"], win.id())
+assert.equal(st["title"], "Updated Title")
 
 win.center()
 let scr = win.screen()
@@ -47,6 +56,23 @@ assert.isFalse(win.isAlwaysOnTop())
 
 win.setZoom(1.25)
 assert.equal(win.zoom(), 1.25)
+
+# Security validation on bind / unbind / call identifiers & reserved names
+assert.throws(fn():
+    win.bind("bad);alert(1);//", fn(): end)
+end)
+assert.throws(fn():
+    win.bind("__zeraEmit", fn(): end)
+end)
+assert.throws(fn():
+    win.unbind("__zeraStartDrag")
+end)
+assert.throws(fn():
+    win.call("__proto__.x", 1)
+end)
+assert.throws(fn():
+    win.call("alert(1)", 1)
+end)
 
 win.close()
 assert.isTrue(win.isClosed())

@@ -1,32 +1,48 @@
 import "./native" as native
 
+let _windowRegistry = {}
+
 fn _callWithArgs(handler, args):
     let n = args.len()
-    if n == 0:
-        return handler()
+    if n == 0:  return handler() end
+    if n == 1:  return handler(args[0]) end
+    if n == 2:  return handler(args[0], args[1]) end
+    if n == 3:  return handler(args[0], args[1], args[2]) end
+    if n == 4:  return handler(args[0], args[1], args[2], args[3]) end
+    if n == 5:  return handler(args[0], args[1], args[2], args[3], args[4]) end
+    if n == 6:  return handler(args[0], args[1], args[2], args[3], args[4], args[5]) end
+    if n == 7:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6]) end
+    if n == 8:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) end
+    if n == 9:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]) end
+    if n == 10: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9]) end
+    if n == 11: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10]) end
+    if n == 12: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11]) end
+    if n == 13: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12]) end
+    if n == 14: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13]) end
+    if n == 15: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13], args[14]) end
+    return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13], args[14], args[15])
+end
+
+fn activeWindows():
+    let out = []
+    let ids = native.appWindowIds()
+    for wid in ids:
+        if _windowRegistry.has(wid):
+            out.append(_windowRegistry[wid])
+        end
     end
-    if n == 1:
-        return handler(args[0])
+    return out
+end
+
+fn getWindow(id):
+    if _windowRegistry.has(id):
+        let w = _windowRegistry[id]
+        if !w.isClosed():
+            return w
+        end
+        _windowRegistry.pop(id)
     end
-    if n == 2:
-        return handler(args[0], args[1])
-    end
-    if n == 3:
-        return handler(args[0], args[1], args[2])
-    end
-    if n == 4:
-        return handler(args[0], args[1], args[2], args[3])
-    end
-    if n == 5:
-        return handler(args[0], args[1], args[2], args[3], args[4])
-    end
-    if n == 6:
-        return handler(args[0], args[1], args[2], args[3], args[4], args[5])
-    end
-    if n == 7:
-        return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6])
-    end
-    return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+    return Null
 end
 
 class Window:
@@ -35,6 +51,12 @@ class Window:
             options = {}
         end
         self._events = {}
+        self._safeErrors = False
+        if options.has("safeErrors"):
+            self._safeErrors = options["safeErrors"]
+        elif options.has("sandbox"):
+            self._safeErrors = options["sandbox"]
+        end
         let info = native.winCreate(options)
         self._id = info["id"]
         self._handle = info["handle"]
@@ -44,17 +66,48 @@ class Window:
             return me._awaitBound(seq, task)
         end)
 
-        native.winBind(self._handle, "__zeraEmit", fn(event, data = Null):
+        native.winBindInternal(self._handle, "__zeraEmit", fn(event, data = Null):
             me._dispatchEvent(event, data)
             return Null
         end)
 
-        native.winBind(self._handle, "__zeraStartDrag", fn():
+        native.winBindInternal(self._handle, "__zeraStartDrag", fn():
             if !native.winIsClosed(me._handle):
                 native.winStartDrag(me._handle)
             end
             return Null
         end)
+
+        _windowRegistry[self._id] = self
+
+        # Optional one-shot initialization shortcuts (non-breaking)
+        if options.has("bind") and options["bind"] != Null:
+            self.expose(options["bind"])
+        end
+        if options.has("serve") and options["serve"] != Null:
+            let srv = options["serve"]
+            let sHost = "app.local"
+            if srv.has("host"):
+                sHost = srv["host"]
+            end
+            let sDir = "."
+            if srv.has("dir"):
+                sDir = srv["dir"]
+            elif srv.has("folder"):
+                sDir = srv["folder"]
+            end
+            self.serveFolder(sHost, sDir)
+        end
+        if options.has("css") and options["css"] != Null:
+            self.injectCss(options["css"])
+        end
+        if options.has("html") and options["html"] != Null:
+            self.setHtml(options["html"])
+        elif options.has("file") and options["file"] != Null:
+            self.loadFile(options["file"])
+        elif options.has("url") and options["url"] != Null:
+            self.navigate(options["url"])
+        end
     end
 
     async _awaitBound(seq, task):
@@ -62,8 +115,8 @@ class Window:
             let value = await task
             native.winResolveBind(self._id, seq, True, value)
         catch err:
-            let msg = "Async handler failed."
-            if err != Null:
+            let msg = "Action rejected."
+            if !self._safeErrors and err != Null:
                 msg = err.message
             end
             native.winResolveBind(self._id, seq, False, msg)
@@ -101,8 +154,36 @@ class Window:
         return self
     end
 
+    id():
+        return self._id
+    end
+
+    info():
+        return native.winInfo(self._handle)
+    end
+
+    alert(message, title = Null):
+        let heading = title
+        if heading == Null:
+            heading = self.title()
+        end
+        native.alert(heading, message, { "window": self._handle })
+        return self
+    end
+
+    confirm(message, title = Null):
+        let heading = title
+        if heading == Null:
+            heading = self.title()
+        end
+        return native.confirm(heading, message, { "window": self._handle })
+    end
+
     close():
         native.winClose(self._handle)
+        if _windowRegistry.has(self._id):
+            _windowRegistry.pop(self._id)
+        end
     end
 
     isClosed():
@@ -150,7 +231,17 @@ class Window:
         return self
     end
 
+    setMinSize(width, height):
+        native.winSetMinSize(self._handle, width, height)
+        return self
+    end
+
     maxSize(width, height):
+        native.winSetMaxSize(self._handle, width, height)
+        return self
+    end
+
+    setMaxSize(width, height):
         native.winSetMaxSize(self._handle, width, height)
         return self
     end
@@ -260,6 +351,16 @@ class Window:
 
     navigate(url):
         native.winNavigate(self._handle, url)
+        return self
+    end
+
+    loadFile(filePath):
+        native.winLoadFile(self._handle, filePath)
+        return self
+    end
+
+    injectCss(css):
+        native.winInjectCss(self._handle, css)
         return self
     end
 
@@ -376,8 +477,11 @@ class Window:
         return native.winScreenshotAsync(self._handle, path, format)
     end
 
-    printToPdf(path):
-        return native.winPrintToPdfAsync(self._handle, path)
+    printToPdf(path, options = Null):
+        if options == Null:
+            return native.winPrintToPdfAsync(self._handle, path)
+        end
+        return native.winPrintToPdfAsync(self._handle, path, options)
     end
 
     clearBrowsingData(kind = "all"):
@@ -414,6 +518,36 @@ class Window:
         return native.winEvalAsync(self._handle, js)
     end
 
+    call(jsFn, ...args):
+        native.winCallJsArgs(self._handle, jsFn, args)
+        return self
+    end
+
+    callAsync(jsFn, ...args):
+        return native.winCallJsAsyncArgs(self._handle, jsFn, args)
+    end
+
+    setTrustedOrigins(patterns):
+        native.winSetTrustedOrigins(self._handle, patterns)
+        return self
+    end
+
+    setAllowedUrls(patterns):
+        native.winSetAllowedUrls(self._handle, patterns)
+        return self
+    end
+
+    setBlockExternal(enabled):
+        native.winSetBlockExternal(self._handle, enabled)
+        return self
+    end
+
+    setSafeErrors(enabled):
+        self._safeErrors = enabled
+        native.winSetSafeErrors(self._handle, enabled)
+        return self
+    end
+
     bind(name, handler):
         native.winBind(self._handle, name, fn(...args):
             try:
@@ -422,6 +556,16 @@ class Window:
                 return { "__wvError": err.message }
             end
         end)
+        return self
+    end
+
+    expose(handlers):
+        if handlers == Null:
+            return self
+        end
+        for name in handlers.keys():
+            self.bind(name, handlers[name])
+        end
         return self
     end
 

@@ -45,6 +45,11 @@ struct FolderMapping {
     std::string folder;
 };
 
+struct BindCookie {
+    int64_t     winId = 0;
+    std::string fnName;
+};
+
 struct BoundFn {
     std::string name;
     int         callbackPin = -1;
@@ -76,6 +81,10 @@ struct WinEntry {
     bool        statusBarEnabled = true;
     bool        acceleratorKeysEnabled = true;
     bool        muted = false;
+    bool        sandbox = false;
+    bool        blockExternal = false;
+    bool        safeErrors = false;
+    bool        trustedOriginsEnabled = false;
     double      zoomFactor = 1.0;
     std::string userAgent;
     bool        hasBgColor = false;
@@ -104,9 +113,13 @@ struct WinEntry {
     std::vector<int>                    readyFuturePins;
     std::vector<int>                    runFuturePins;
     std::vector<PendingEval>            queuedEvals;
+    std::vector<std::string>            queuedCss;
     std::unordered_map<std::string, int> boundPins;
+    std::unordered_map<std::string, std::unique_ptr<BindCookie>> bindCookies;
     std::vector<RequestRoute>           requestRoutes;
     std::vector<FolderMapping>          folderMappings;
+    std::vector<std::string>            trustedOrigins;
+    std::vector<std::string>            allowedUrls;
 
 #ifdef _WIN32
     HWND  hwnd = nullptr;

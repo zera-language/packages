@@ -49,6 +49,24 @@
         return Promise.resolve();
     }
 
+    function __invoke(path, args) {
+        var parts = String(path).split(".");
+        var ctx = window;
+        var target = window;
+        for (var i = 0; i < parts.length; i++) {
+            var seg = parts[i];
+            if (seg === "__proto__" || seg === "constructor" || seg === "prototype") {
+                throw new Error("Blocked unsafe property segment: " + seg);
+            }
+            ctx = target;
+            target = target ? target[seg] : undefined;
+        }
+        if (typeof target !== "function") {
+            throw new Error("JS function '" + path + "' is not defined.");
+        }
+        return target.apply(ctx, Array.isArray(args) ? args : []);
+    }
+
     function __dispatch(event, data) {
         var list = listeners[String(event)];
         if (!list || list.length === 0) return;
@@ -77,6 +95,7 @@
         emit: emit,
         call: call,
         startDrag: startDrag,
-        __dispatch: __dispatch
+        __dispatch: __dispatch,
+        __invoke: __invoke
     });
 })();

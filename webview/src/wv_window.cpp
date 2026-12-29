@@ -137,6 +137,116 @@ static bool wildcardMatch(const std::string& pattern, const std::string& text) {
     return p == pattern.size();
 }
 
+static bool isValidJsIdent(const std::string& s) {
+    if (s.empty() || s.size() > 128) return false;
+    unsigned char c0 = static_cast<unsigned char>(s[0]);
+    if (!((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_')) return false;
+    for (size_t i = 1; i < s.size(); i++) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool isValidDottedJsPath(const std::string& path) {
+    if (path.empty() || path.size() > 256) return false;
+    size_t start = 0;
+    while (start <= path.size()) {
+        size_t dot = path.find('.', start);
+        std::string seg = (dot == std::string::npos) ? path.substr(start) : path.substr(start, dot - start);
+        if (!isValidJsIdent(seg)) return false;
+        if (seg == "__proto__" || seg == "constructor" || seg == "prototype") return false;
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    return true;
+}
+
+static bool isReservedBindName(const std::string& name) {
+    return name == "__zeraEmit" || name == "__zeraStartDrag" || name == "zera";
+}
+
+static bool startsWithInsensitive(const std::string& s, const char* prefix) {
+    size_t plen = std::strlen(prefix);
+    if (s.size() < plen) return false;
+    for (size_t i = 0; i < plen; i++) {
+        if (std::tolower(static_cast<unsigned char>(s[i])) !=
+            std::tolower(static_cast<unsigned char>(prefix[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool matchesAnyPattern(const std::string& url, const std::vector<std::string>& patterns) {
+    for (const auto& pat : patterns) {
+        if (wildcardMatch(pat, url)) return true;
+    }
+    return false;
+}
+
+static bool isOriginAllowed(WinEntry* e, const std::string& url) {
+    if (!e || !e->trustedOriginsEnabled) return true;
+    if (e->trustedOrigins.empty()) return false;
+    if (matchesAnyPattern(url, e->trustedOrigins)) return true;
+    // Allow mapped virtual hosts created via `serveFolder` if present.
+    for (const auto& fm : e->folderMappings) {
+        std::string hostPrefix = "https://" + fm.host + "/";
+        std::string hostExact  = "https://" + fm.host;
+        if (url == hostExact || startsWithInsensitive(url, hostPrefix.c_str())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool isNavigationAllowed(WinEntry* e, const std::string& url) {
+    if (!e) return false;
+    // Local HTML documents (`setHtml`) use about:blank or data: URLs.
+    if (url.empty() || url == "about:blank" || startsWithInsensitive(url, "data:")) {
+        return true;
+    }
+    if (!e->allowedUrls.empty()) {
+        return matchesAnyPattern(url, e->allowedUrls);
+    }
+    if (!e->blockExternal) return true;
+
+    if (startsWithInsensitive(url, "file://")) return true;
+    if (startsWithInsensitive(url, "http://localhost") ||
+        startsWithInsensitive(url, "https://localhost") ||
+        startsWithInsensitive(url, "http://127.0.0.1") ||
+        startsWithInsensitive(url, "https://127.0.0.1")) {
+        return true;
+    }
+    for (const auto& fm : e->folderMappings) {
+        std::string hostPrefix = "https://" + fm.host + "/";
+        std::string hostExact  = "https://" + fm.host;
+        if (url == hostExact || startsWithInsensitive(url, hostPrefix.c_str())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::vector<std::string> readStringArrayOption(zeraValue map, const char* key) {
+    std::vector<std::string> out;
+    if (!zera_isMap(map)) return out;
+    zeraValue arr = ZERA_NULL_VAL;
+    if (!zera_mapGetStr(map, key, &arr) || !zera_isArray(arr)) return out;
+    int n = zera_arrayLength(arr);
+    for (int i = 0; i < n; i++) {
+        zeraValue item = zera_arrayGet(arr, i);
+        if (zera_isString(item)) {
+            const char* s = zera_asCString(item);
+            int len = zera_stringLength(item);
+            if (s && len > 0) out.emplace_back(s, static_cast<size_t>(len));
+        }
+    }
+    return out;
+}
+
 static void applyDarkMode(HWND hwnd, bool enabled) {
     if (!hwnd) return;
     BOOL val = enabled ? TRUE : FALSE;
@@ -421,7 +531,7 @@ static void attachWebView2Events(WinEntry* e) {
             [winId](ICoreWebView2* /*sender*/, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                 WinEntry* win = wvFindWindow(winId);
                 zeraVM* vm = rt().vm;
-                if (!win || win->closed || !vm || win->onNavigatePin < 0) return S_OK;
+                if (!win || win->closed) return S_OK;
 
                 LPWSTR uri = nullptr;
                 std::string url;
@@ -429,6 +539,13 @@ static void attachWebView2Events(WinEntry* e) {
                     url = wvWideToUtf8(uri);
                     CoTaskMemFree(uri);
                 }
+
+                if (!isNavigationAllowed(win, url)) {
+                    args->put_Cancel(TRUE);
+                    return S_OK;
+                }
+
+                if (!vm || win->onNavigatePin < 0) return S_OK;
                 zeraValue arg = zera_valString(vm, url.data(), static_cast<int>(url.size()));
                 zera_push(vm, arg);
                 zeraValue res = ZERA_NULL_VAL;
@@ -609,7 +726,11 @@ static void attachWebView2Events(WinEntry* e) {
             [winId](ICoreWebView2* sender, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
                 WinEntry* win = wvFindWindow(winId);
                 zeraVM* vm = rt().vm;
-                if (!win || win->closed || !vm || win->onNewWindowPin < 0) return S_OK;
+                if (!win || win->closed) return S_OK;
+                if (win->onNewWindowPin < 0) {
+                    if (win->sandbox) args->put_Handled(TRUE);
+                    return S_OK;
+                }
 
                 LPWSTR wUri = nullptr;
                 std::string url;
@@ -660,7 +781,11 @@ static void attachWebView2Events(WinEntry* e) {
             [winId](ICoreWebView2* /*sender*/, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
                 WinEntry* win = wvFindWindow(winId);
                 zeraVM* vm = rt().vm;
-                if (!win || win->closed || !vm || win->onPermissionPin < 0) return S_OK;
+                if (!win || win->closed) return S_OK;
+                if (win->onPermissionPin < 0) {
+                    if (win->sandbox) args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                    return S_OK;
+                }
 
                 LPWSTR wUri = nullptr;
                 std::string url;
@@ -820,7 +945,19 @@ static void attachWebView2Events(WinEntry* e) {
 
     e->ready = true;
 
-    // Drain any eval() calls queued while WebView2 initialized asynchronously.
+    // Drain any css() or eval() calls queued while WebView2 initialized asynchronously.
+    if (!e->queuedCss.empty()) {
+        auto cssBatch = std::move(e->queuedCss);
+        e->queuedCss.clear();
+        for (const auto& css : cssBatch) {
+            std::string js =
+                "(() => { const s = document.createElement('style'); "
+                "s.setAttribute('data-zera-injected', '1'); "
+                "s.textContent = " + wvJsonQuote(css) + "; "
+                "(document.head || document.documentElement).appendChild(s); })();";
+            webview_eval(e->wv, js.c_str());
+        }
+    }
     if (!e->queuedEvals.empty()) {
         auto queued = std::move(e->queuedEvals);
         e->queuedEvals.clear();
@@ -902,6 +1039,7 @@ void wvFinalizeWindowCleanup(WinEntry* e) {
             wvUnpin(vm, kv.second);
         }
         e->boundPins.clear();
+        e->bindCookies.clear();
 
         for (auto& r : e->requestRoutes) {
             wvUnpin(vm, r.callbackPin);
@@ -1018,11 +1156,6 @@ static bool extractWinId(zeraVM* vm, zeraValue arg, const char* fnName, int64_t*
 
 // ---------- JS <-> Zera `webview_bind` Bridge ----------
 
-struct BindCookie {
-    int64_t     winId;
-    std::string fnName;
-};
-
 static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
     auto* cookie = static_cast<BindCookie*>(arg);
     if (!cookie) return;
@@ -1035,6 +1168,24 @@ static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
     if (it == e->boundPins.end()) {
         webview_return(e->wv, seq, 1, wvJsonQuote("Function is unbound.").c_str());
         return;
+    }
+
+    // Enforce trusted origin policy before executing any bound Zera handler.
+    if (e->trustedOriginsEnabled) {
+        std::string currentUrl;
+#ifdef _WIN32
+        if (e->coreWebView) {
+            LPWSTR wUrl = nullptr;
+            if (SUCCEEDED(e->coreWebView->get_Source(&wUrl)) && wUrl) {
+                currentUrl = wvWideToUtf8(wUrl);
+                CoTaskMemFree(wUrl);
+            }
+        }
+#endif
+        if (!isOriginAllowed(e, currentUrl)) {
+            webview_return(e->wv, seq, 1, wvJsonQuote("Blocked by trustedOrigins policy.").c_str());
+            return;
+        }
     }
 
     zeraValue argsArr = ZERA_NULL_VAL;
@@ -1056,18 +1207,23 @@ static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
     zera_pop(vm); // argsArr
 
     if (!ok) {
-        webview_return(e->wv, seq, 1, wvJsonQuote("Zera bound handler failed.").c_str());
+        const char* errTxt = e->safeErrors ? "Action rejected." : "Zera bound handler failed.";
+        webview_return(e->wv, seq, 1, wvJsonQuote(errTxt).c_str());
         return;
     }
 
-    // If the Zera wrapper returned `{ "__wvError": message }`, report clean exception message to JS.
+    // If the Zera wrapper returned `{ "__wvError": message }`, report exception (or redacted message in safeErrors mode).
     if (zera_isMap(res)) {
         zeraValue errMsg = ZERA_NULL_VAL;
         if (zera_mapGetStr(res, "__wvError", &errMsg) && zera_isString(errMsg)) {
-            const char* es = zera_asCString(errMsg);
-            int elen = zera_stringLength(errMsg);
-            std::string msg(es ? es : "Error", elen > 0 ? static_cast<size_t>(elen) : 0);
-            webview_return(e->wv, seq, 1, wvJsonQuote(msg).c_str());
+            if (e->safeErrors) {
+                webview_return(e->wv, seq, 1, wvJsonQuote("Action rejected.").c_str());
+            } else {
+                const char* es = zera_asCString(errMsg);
+                int elen = zera_stringLength(errMsg);
+                std::string msg(es ? es : "Error", elen > 0 ? static_cast<size_t>(elen) : 0);
+                webview_return(e->wv, seq, 1, wvJsonQuote(msg).c_str());
+            }
             return;
         }
     }
@@ -1110,16 +1266,19 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     std::string title     = wvMapStr(opts, "title", "Zera App");
     int width             = wvMapInt(opts, "width", 960);
     int height            = wvMapInt(opts, "height", 640);
-    bool debug            = wvMapBool(opts, "debug", false);
+    bool sandbox          = wvMapBool(opts, "sandbox", false);
+    bool blockExternal    = wvMapBool(opts, "blockExternal", false);
+    bool safeErrors       = wvMapBool(opts, "safeErrors", sandbox);
+    bool debug            = sandbox ? false : wvMapBool(opts, "debug", false);
     bool resizable        = wvMapBool(opts, "resizable", true);
     bool frameless        = wvMapBool(opts, "frameless", false);
     bool darkMode         = wvMapBool(opts, "darkMode", false);
     bool fullscreen       = wvMapBool(opts, "fullscreen", false);
     bool alwaysOnTop      = wvMapBool(opts, "alwaysOnTop", false);
     bool visible          = wvMapBool(opts, "visible", true);
-    bool contextMenu      = wvMapBool(opts, "contextMenu", true);
-    bool statusBar        = wvMapBool(opts, "statusBar", true);
-    bool accelKeys        = wvMapBool(opts, "acceleratorKeys", true);
+    bool contextMenu      = wvMapBool(opts, "contextMenu", !sandbox);
+    bool statusBar        = wvMapBool(opts, "statusBar", !sandbox);
+    bool accelKeys        = wvMapBool(opts, "acceleratorKeys", !sandbox);
     bool muted            = wvMapBool(opts, "muted", false);
     double zoom           = wvMapDouble(opts, "zoom", 1.0);
     std::string userAgent = wvMapStr(opts, "userAgent", "");
@@ -1177,8 +1336,23 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     entry->statusBarEnabled = statusBar;
     entry->acceleratorKeysEnabled = accelKeys;
     entry->muted = muted;
+    entry->sandbox = sandbox;
+    entry->blockExternal = blockExternal;
+    entry->safeErrors = safeErrors;
     entry->zoomFactor = zoom > 0.1 ? zoom : 1.0;
     entry->userAgent = userAgent;
+
+    if (zera_isMap(opts)) {
+        zeraValue toVal = ZERA_NULL_VAL;
+        if (zera_mapGetStr(opts, "trustedOrigins", &toVal) && zera_isArray(toVal)) {
+            entry->trustedOriginsEnabled = true;
+            entry->trustedOrigins = readStringArrayOption(opts, "trustedOrigins");
+        } else if (sandbox) {
+            entry->trustedOriginsEnabled = true;
+            entry->trustedOrigins = { "about:blank", "data:*" };
+        }
+        entry->allowedUrls = readStringArrayOption(opts, "allowedUrls");
+    }
 
     if (zera_isMap(opts)) {
         zeraValue bg = ZERA_NULL_VAL;
@@ -2166,11 +2340,12 @@ static bool fnWinScreenshotAsync(zeraVM* vm, int argc, zeraValue* args, zeraValu
 }
 
 static bool fnWinPrintToPdfAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
-    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "printToPdf expects (window, path).");
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "printToPdf expects (window, path[, options]).");
     WinEntry* e = requireOpenWin(vm, args[0], "printToPdf");
     if (!e) return false;
     std::string path;
     if (!wvExpectStrArg(vm, args[1], "printToPdf(path)", path)) return false;
+    zeraValue opts = (argc >= 3 && zera_isMap(args[2])) ? args[2] : ZERA_NULL_VAL;
 
     zeraValue fut = zera_newFuture(vm);
     zera_push(vm, fut);
@@ -2192,6 +2367,47 @@ static bool fnWinPrintToPdfAsync(zeraVM* vm, int argc, zeraValue* args, zeraValu
         return true;
     }
 
+    ICoreWebView2PrintSettings* printSettings = nullptr;
+    if (zera_isMap(opts)) {
+        ICoreWebView2_2* core2 = nullptr;
+        ICoreWebView2Environment* env = nullptr;
+        ICoreWebView2Environment6* env6 = nullptr;
+        if (SUCCEEDED(e->coreWebView->QueryInterface(IID_ICoreWebView2_2, reinterpret_cast<void**>(&core2))) &&
+            core2 && SUCCEEDED(core2->get_Environment(&env)) && env &&
+            SUCCEEDED(env->QueryInterface(IID_ICoreWebView2Environment6, reinterpret_cast<void**>(&env6))) &&
+            env6) {
+            if (SUCCEEDED(env6->CreatePrintSettings(&printSettings)) && printSettings) {
+                if (wvMapBool(opts, "landscape", false)) {
+                    printSettings->put_Orientation(COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE);
+                }
+                double scale = wvMapDouble(opts, "scale", 1.0);
+                if (scale > 0.05) printSettings->put_ScaleFactor(scale);
+                zeraValue tmp = ZERA_NULL_VAL;
+                if (zera_mapGetStr(opts, "printBackgrounds", &tmp) && zera_isBool(tmp)) {
+                    printSettings->put_ShouldPrintBackgrounds(zera_asBool(tmp) ? TRUE : FALSE);
+                }
+                if (zera_mapGetStr(opts, "headerFooter", &tmp) && zera_isBool(tmp)) {
+                    printSettings->put_ShouldPrintHeaderAndFooter(zera_asBool(tmp) ? TRUE : FALSE);
+                }
+                if (zera_mapGetStr(opts, "marginTop", &tmp) && zera_isNumber(tmp)) {
+                    printSettings->put_MarginTop(zera_asNumber(tmp));
+                }
+                if (zera_mapGetStr(opts, "marginBottom", &tmp) && zera_isNumber(tmp)) {
+                    printSettings->put_MarginBottom(zera_asNumber(tmp));
+                }
+                if (zera_mapGetStr(opts, "marginLeft", &tmp) && zera_isNumber(tmp)) {
+                    printSettings->put_MarginLeft(zera_asNumber(tmp));
+                }
+                if (zera_mapGetStr(opts, "marginRight", &tmp) && zera_isNumber(tmp)) {
+                    printSettings->put_MarginRight(zera_asNumber(tmp));
+                }
+            }
+        }
+        if (env6) env6->Release();
+        if (env) env->Release();
+        if (core2) core2->Release();
+    }
+
     auto* handler = makeW2Callback<ICoreWebView2PrintToPdfCompletedHandler, HRESULT, BOOL>(
         IID_ICoreWebView2PrintToPdfCompletedHandler,
         [futPin](HRESULT err, BOOL isSuccessful) mutable -> HRESULT {
@@ -2211,7 +2427,8 @@ static bool fnWinPrintToPdfAsync(zeraVM* vm, int argc, zeraValue* args, zeraValu
     DWORD absLen = GetFullPathNameW(wp.c_str(), static_cast<DWORD>(sizeof(absBuf) / sizeof(absBuf[0])), absBuf, nullptr);
     std::wstring absPath = (absLen > 0 && absLen < 2048) ? std::wstring(absBuf, absLen) : wp;
 
-    HRESULT hr = core7->PrintToPdf(absPath.c_str(), nullptr, handler);
+    HRESULT hr = core7->PrintToPdf(absPath.c_str(), printSettings, handler);
+    if (printSettings) printSettings->Release();
     handler->Release();
     core7->Release();
     if (FAILED(hr)) {
@@ -2499,6 +2716,35 @@ static bool fnWinEvalAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
     return true;
 }
 
+static bool bindFunctionHelper(zeraVM* vm, WinEntry* e, const std::string& name, zeraValue fn, bool allowReserved) {
+    if (!isValidJsIdent(name)) {
+        return zera_throwError(vm, ZERA_ERR_VALUE,
+                               "bind() name must be a valid JS identifier [A-Za-z_][A-Za-z0-9_]*, got '%s'.",
+                               name.c_str());
+    }
+    if (!allowReserved && isReservedBindName(name)) {
+        return zera_throwError(vm, ZERA_ERR_VALUE,
+                               "Cannot bind reserved internal bridge name '%s'.",
+                               name.c_str());
+    }
+    auto existing = e->boundPins.find(name);
+    if (existing != e->boundPins.end()) {
+        wvUnpin(vm, existing->second);
+        e->boundPins.erase(existing);
+        e->bindCookies.erase(name);
+        webview_unbind(e->wv, name.c_str());
+    }
+
+    e->boundPins[name] = wvPin(vm, fn);
+    auto cookie = std::make_unique<BindCookie>();
+    cookie->winId = e->id;
+    cookie->fnName = name;
+    BindCookie* rawCookie = cookie.get();
+    e->bindCookies[name] = std::move(cookie);
+    webview_bind(e->wv, name.c_str(), onJsBindInvoke, rawCookie);
+    return true;
+}
+
 static bool fnWinBind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (argc < 3 || !zera_isCallable(args[2])) {
         return zera_throwError(vm, ZERA_ERR_TYPE, "bind expects (window, name, callback).");
@@ -2507,19 +2753,20 @@ static bool fnWinBind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
     std::string name;
     if (!wvExpectStrArg(vm, args[1], "bind(name)", name)) return false;
+    if (!bindFunctionHelper(vm, e, name, args[2], false)) return false;
+    *out = ZERA_NULL_VAL;
+    return true;
+}
 
-    auto existing = e->boundPins.find(name);
-    if (existing != e->boundPins.end()) {
-        wvUnpin(vm, existing->second);
-        e->boundPins.erase(existing);
-        webview_unbind(e->wv, name.c_str());
+static bool fnWinBindInternal(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3 || !zera_isCallable(args[2])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "bindInternal expects (window, name, callback).");
     }
-
-    e->boundPins[name] = wvPin(vm, args[2]);
-    // Cookie kept minimal and reclaimed alongside `unbind` or process exit; bound functions are long-lived per window.
-    auto* cookie = new BindCookie{ e->id, name };
-    webview_bind(e->wv, name.c_str(), onJsBindInvoke, cookie);
-
+    WinEntry* e = requireOpenWin(vm, args[0], "bindInternal");
+    if (!e) return false;
+    std::string name;
+    if (!wvExpectStrArg(vm, args[1], "bindInternal(name)", name)) return false;
+    if (!bindFunctionHelper(vm, e, name, args[2], true)) return false;
     *out = ZERA_NULL_VAL;
     return true;
 }
@@ -2530,12 +2777,154 @@ static bool fnWinUnbind(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
     std::string name;
     if (!wvExpectStrArg(vm, args[1], "unbind", name)) return false;
+    if (isReservedBindName(name)) {
+        return zera_throwError(vm, ZERA_ERR_VALUE,
+                               "Cannot unbind reserved internal bridge name '%s'.",
+                               name.c_str());
+    }
     auto it = e->boundPins.find(name);
     if (it != e->boundPins.end()) {
         wvUnpin(vm, it->second);
         e->boundPins.erase(it);
+        e->bindCookies.erase(name);
         webview_unbind(e->wv, name.c_str());
     }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool buildSafeJsInvokeScriptArgs(zeraVM* vm, zeraValue fnArg, zeraValue arrArg,
+                                          const char* fnName, std::string& outJs) {
+    std::string jsFn;
+    if (!wvExpectStrArg(vm, fnArg, fnName, jsFn)) return false;
+    if (!isValidDottedJsPath(jsFn)) {
+        zera_throwError(vm, ZERA_ERR_VALUE,
+                        "%s expects a safe dotted JS identifier, got '%s'.", fnName, jsFn.c_str());
+        return false;
+    }
+    if (!zera_isArray(arrArg)) {
+        zera_throwError(vm, ZERA_ERR_TYPE, "%s expects arguments Array.", fnName);
+        return false;
+    }
+    std::string arrJson = "[";
+    int n = zera_arrayLength(arrArg);
+    for (int i = 0; i < n; i++) {
+        if (i > 0) arrJson.push_back(',');
+        arrJson += wvZeraToJson(vm, zera_arrayGet(arrArg, i));
+    }
+    arrJson.push_back(']');
+    outJs = "(window.zera && window.zera.__invoke(" + wvJsonQuote(jsFn) + "," + arrJson + "))";
+    return true;
+}
+
+static bool fnWinCallJsArgs(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "call expects (window, jsFn, argsArray).");
+    WinEntry* e = requireOpenWin(vm, args[0], "call");
+    if (!e) return false;
+    std::string js;
+    if (!buildSafeJsInvokeScriptArgs(vm, args[1], args[2], "call", js)) return false;
+    js.push_back(';');
+    webview_eval(e->wv, js.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinCallJsAsyncArgs(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 3) return zera_throwError(vm, ZERA_ERR_TYPE, "callAsync expects (window, jsFn, argsArray).");
+    WinEntry* e = requireOpenWin(vm, args[0], "callAsync");
+    if (!e) return false;
+    std::string js;
+    if (!buildSafeJsInvokeScriptArgs(vm, args[1], args[2], "callAsync", js)) return false;
+
+    zeraValue fut = zera_newFuture(vm);
+    zera_push(vm, fut);
+    int futPin = wvPin(vm, fut);
+    zera_pop(vm);
+
+#ifdef _WIN32
+    if (e->ready && e->coreWebView) {
+        executeScriptWithFuture(e, js, futPin);
+    } else {
+        e->queuedEvals.push_back(PendingEval{ 0, std::move(js), futPin });
+    }
+#else
+    webview_eval(e->wv, (js + ";").c_str());
+    wvResolveAndUnpin(vm, futPin, ZERA_NULL_VAL);
+#endif
+    *out = fut;
+    return true;
+}
+
+static bool fnWinSetTrustedOrigins(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setTrustedOrigins expects (window, ArrayOrNull).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setTrustedOrigins");
+    if (!e) return false;
+    if (zera_isNull(args[1])) {
+        e->trustedOriginsEnabled = false;
+        e->trustedOrigins.clear();
+    } else if (zera_isArray(args[1])) {
+        e->trustedOriginsEnabled = true;
+        e->trustedOrigins.clear();
+        int n = zera_arrayLength(args[1]);
+        for (int i = 0; i < n; i++) {
+            zeraValue item = zera_arrayGet(args[1], i);
+            if (!zera_isString(item)) {
+                return zera_throwError(vm, ZERA_ERR_TYPE, "setTrustedOrigins entries must be strings.");
+            }
+            const char* s = zera_asCString(item);
+            int len = zera_stringLength(item);
+            e->trustedOrigins.emplace_back(s ? s : "", len > 0 ? static_cast<size_t>(len) : 0);
+        }
+    } else {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setTrustedOrigins expects an Array of URL patterns or Null.");
+    }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetAllowedUrls(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "setAllowedUrls expects (window, ArrayOrNull).");
+    WinEntry* e = requireOpenWin(vm, args[0], "setAllowedUrls");
+    if (!e) return false;
+    if (zera_isNull(args[1])) {
+        e->allowedUrls.clear();
+    } else if (zera_isArray(args[1])) {
+        e->allowedUrls.clear();
+        int n = zera_arrayLength(args[1]);
+        for (int i = 0; i < n; i++) {
+            zeraValue item = zera_arrayGet(args[1], i);
+            if (!zera_isString(item)) {
+                return zera_throwError(vm, ZERA_ERR_TYPE, "setAllowedUrls entries must be strings.");
+            }
+            const char* s = zera_asCString(item);
+            int len = zera_stringLength(item);
+            e->allowedUrls.emplace_back(s ? s : "", len > 0 ? static_cast<size_t>(len) : 0);
+        }
+    } else {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setAllowedUrls expects an Array of URL patterns or Null.");
+    }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetBlockExternal(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setBlockExternal expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setBlockExternal");
+    if (!e) return false;
+    e->blockExternal = zera_asBool(args[1]);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinSetSafeErrors(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2 || !zera_isBool(args[1])) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "setSafeErrors expects (window, Bool).");
+    }
+    WinEntry* e = requireOpenWin(vm, args[0], "setSafeErrors");
+    if (!e) return false;
+    e->safeErrors = zera_asBool(args[1]);
     *out = ZERA_NULL_VAL;
     return true;
 }
@@ -2686,6 +3075,156 @@ static bool fnVersion(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* 
     return true;
 }
 
+static bool fnWinLoadFile(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "loadFile expects (window, path).");
+    WinEntry* e = requireOpenWin(vm, args[0], "loadFile");
+    if (!e) return false;
+    std::string path;
+    if (!wvExpectStrArg(vm, args[1], "loadFile(path)", path)) return false;
+
+    std::string fileUrl;
+#ifdef _WIN32
+    std::wstring wp = wvUtf8ToWide(path);
+    wchar_t absBuf[2048] = {};
+    DWORD absLen = GetFullPathNameW(wp.c_str(), static_cast<DWORD>(sizeof(absBuf) / sizeof(absBuf[0])), absBuf, nullptr);
+    std::wstring absW = (absLen > 0 && absLen < 2048) ? std::wstring(absBuf, absLen) : wp;
+    DWORD attr = GetFileAttributesW(absW.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return zera_throwError(vm, ZERA_ERR_VALUE, "loadFile(): file not found: %s", path.c_str());
+    }
+    std::string absUtf8 = wvWideToUtf8(absW);
+    for (char& ch : absUtf8) {
+        if (ch == '\\') ch = '/';
+    }
+    if (absUtf8.size() >= 2 && absUtf8[1] == ':') {
+        fileUrl = "file:///" + absUtf8;
+    } else {
+        fileUrl = "file://" + absUtf8;
+    }
+#else
+    fileUrl = "file://" + path;
+#endif
+    webview_navigate(e->wv, fileUrl.c_str());
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinInjectCss(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "injectCss expects (window, css).");
+    WinEntry* e = requireOpenWin(vm, args[0], "injectCss");
+    if (!e) return false;
+    std::string css;
+    if (!wvExpectStrArg(vm, args[1], "injectCss(css)", css)) return false;
+
+    if (e->ready) {
+        std::string js =
+            "(() => { const s = document.createElement('style'); "
+            "s.setAttribute('data-zera-injected', '1'); "
+            "s.textContent = " + wvJsonQuote(css) + "; "
+            "(document.head || document.documentElement).appendChild(s); })();";
+        webview_eval(e->wv, js.c_str());
+    } else {
+        e->queuedCss.push_back(std::move(css));
+    }
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinInfo(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "info");
+    if (!e) return false;
+
+    int cw = e->width, ch = e->height, px = 0, py = 0;
+    bool vis = false, foc = false, minz = false, maxz = false;
+    std::string title = e->title, url, pageTitle;
+    double z = e->zoomFactor;
+
+#ifdef _WIN32
+    if (e->hwnd) {
+        RECT cr{}, wr{};
+        GetClientRect(e->hwnd, &cr);
+        GetWindowRect(e->hwnd, &wr);
+        cw = cr.right - cr.left;
+        ch = cr.bottom - cr.top;
+        px = wr.left;
+        py = wr.top;
+        vis  = (IsWindowVisible(e->hwnd) != FALSE);
+        foc  = (GetForegroundWindow() == e->hwnd);
+        minz = (IsIconic(e->hwnd) != FALSE);
+        maxz = (IsZoomed(e->hwnd) != FALSE);
+    }
+    if (e->coreWebView) {
+        LPWSTR u = nullptr, pt = nullptr;
+        if (SUCCEEDED(e->coreWebView->get_Source(&u)) && u) {
+            url = wvWideToUtf8(u);
+            CoTaskMemFree(u);
+        }
+        if (SUCCEEDED(e->coreWebView->get_DocumentTitle(&pt)) && pt) {
+            pageTitle = wvWideToUtf8(pt);
+            CoTaskMemFree(pt);
+        }
+    }
+    if (e->controller) e->controller->get_ZoomFactor(&z);
+#endif
+
+    zeraValue m = zera_valMap(vm);
+    zera_push(vm, m);
+
+    auto setStr = [&](const char* k, const std::string& val) {
+        zeraValue sv = zera_valString(vm, val.data(), static_cast<int>(val.size()));
+        zera_push(vm, sv);
+        zera_mapSetStr(vm, m, k, sv);
+        zera_pop(vm);
+    };
+
+    zeraValue szMap = zera_valMap(vm);
+    zera_push(vm, szMap);
+    zera_mapSetStr(vm, szMap, "width", zera_valInt(vm, cw));
+    zera_mapSetStr(vm, szMap, "height", zera_valInt(vm, ch));
+    zera_mapSetStr(vm, m, "size", szMap);
+    zera_pop(vm);
+
+    zeraValue posMap = zera_valMap(vm);
+    zera_push(vm, posMap);
+    zera_mapSetStr(vm, posMap, "x", zera_valInt(vm, px));
+    zera_mapSetStr(vm, posMap, "y", zera_valInt(vm, py));
+    zera_mapSetStr(vm, m, "position", posMap);
+    zera_pop(vm);
+
+    zera_mapSetStr(vm, m, "id", zera_valInt(vm, e->id));
+    setStr("title", title);
+    setStr("url", url);
+    setStr("pageTitle", pageTitle);
+    zera_mapSetStr(vm, m, "visible", zera_valBool(vis));
+    zera_mapSetStr(vm, m, "focused", zera_valBool(foc));
+    zera_mapSetStr(vm, m, "minimized", zera_valBool(minz));
+    zera_mapSetStr(vm, m, "maximized", zera_valBool(maxz));
+    zera_mapSetStr(vm, m, "fullscreen", zera_valBool(e->fullscreen));
+    zera_mapSetStr(vm, m, "alwaysOnTop", zera_valBool(e->alwaysOnTop));
+    zera_mapSetStr(vm, m, "muted", zera_valBool(e->muted));
+    zera_mapSetStr(vm, m, "zoom", zera_valFloat(z));
+    zera_mapSetStr(vm, m, "sandbox", zera_valBool(e->sandbox));
+    zera_mapSetStr(vm, m, "blockExternal", zera_valBool(e->blockExternal));
+    zera_mapSetStr(vm, m, "safeErrors", zera_valBool(e->safeErrors));
+
+    zera_pop(vm);
+    *out = m;
+    return true;
+}
+
+static bool fnAppWindowIds(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    zeraValue arr = zera_valArray(vm);
+    zera_push(vm, arr);
+    for (const auto& kv : rt().windows) {
+        if (kv.second && !kv.second->closed) {
+            zera_arrayAppend(vm, arr, zera_valInt(vm, kv.first));
+        }
+    }
+    zera_pop(vm);
+    *out = arr;
+    return true;
+}
+
 void wvRegisterWindowFns(std::vector<zeraModuleEntry>& out) {
     auto add = [&](const char* name, zeraBuiltinFn fn, int arity) {
         out.push_back(zeraModuleEntry{ name, arity, fn, false, ZERA_NULL_VAL });
@@ -2753,16 +3292,27 @@ void wvRegisterWindowFns(std::vector<zeraModuleEntry>& out) {
     add("winSetMuted",          fnWinSetMuted,          2);
     add("winIsMuted",           fnWinIsMuted,           1);
     add("winScreenshotAsync",   fnWinScreenshotAsync,   -1);
-    add("winPrintToPdfAsync",   fnWinPrintToPdfAsync,   2);
+    add("winPrintToPdfAsync",   fnWinPrintToPdfAsync,  -1);
     add("winClearBrowsingDataAsync", fnWinClearBrowsingDataAsync, -1);
     add("winCookiesAsync",      fnWinCookiesAsync,      -1);
     add("winSetCookie",         fnWinSetCookie,         2);
     add("winDeleteCookies",     fnWinDeleteCookies,     -1);
+    add("winLoadFile",          fnWinLoadFile,          2);
+    add("winInjectCss",         fnWinInjectCss,         2);
+    add("winInfo",              fnWinInfo,              1);
+    add("appWindowIds",         fnAppWindowIds,         0);
     add("winInitScript",        fnWinInitScript,        2);
     add("winExec",              fnWinExec,              2);
     add("winEvalAsync",         fnWinEvalAsync,         2);
     add("winBind",              fnWinBind,              3);
+    add("winBindInternal",      fnWinBindInternal,      3);
     add("winUnbind",            fnWinUnbind,            2);
+    add("winCallJsArgs",        fnWinCallJsArgs,        3);
+    add("winCallJsAsyncArgs",   fnWinCallJsAsyncArgs,   3);
+    add("winSetTrustedOrigins", fnWinSetTrustedOrigins, 2);
+    add("winSetAllowedUrls",    fnWinSetAllowedUrls,    2);
+    add("winSetBlockExternal",  fnWinSetBlockExternal,  2);
+    add("winSetSafeErrors",     fnWinSetSafeErrors,     2);
     add("winResolveBind",       fnWinResolveBind,       4);
     add("winEmit",              fnWinEmit,              -1);
     add("winOnEvent",           fnWinOnEvent,           3);

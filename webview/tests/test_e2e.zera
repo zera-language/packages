@@ -174,15 +174,74 @@ async fn main():
     fs.remove(tmpShot)
 
     let tmpPdf = path.join("tests", "_e2e_page.pdf")
-    let pdfOk = await win.printToPdf(tmpPdf)
+    let pdfOk = await win.printToPdf(tmpPdf, { "landscape": True, "printBackgrounds": True, "scale": 1.0 })
     assert.isTrue(pdfOk)
     assert.isTrue(fs.exists(tmpPdf))
     fs.remove(tmpPdf)
 
+    # 9b. Simplicity & Power APIs: expose(), injectCss(), info(), inline html/bind constructor
+    win.expose({
+        "mul": fn(a, b): return a * b end,
+        "greetUser": async fn(name): return "Hi " + name end
+    })
+    win.exec("window.mul(6, 7).then(v => { window.__mulRes = v; })")
+    let mulRes = await waitUntil(win, "window.__mulRes ?? null")
+    assert.equal(mulRes, 42)
+
+    win.injectCss("body { background-color: rgb(12, 34, 56); }")
+    await asyncio.sleep(40)
+    let bg = await win.eval("getComputedStyle(document.body).backgroundColor")
+    assert.equal(bg, "rgb(12, 34, 56)")
+
+    let wInfo = win.info()
+    assert.equal(wInfo["id"], win.id())
+    assert.equal(wInfo["pageTitle"], "Zera WebView Live")
+
     let cleared = await win.clearBrowsingData("cache")
     assert.isTrue(cleared)
 
-    # 10. Close + await runAsync completes cleanly
+    # 10. Security & Safety: safe call/callAsync, trustedOrigins, safeErrors, sandbox & blockExternal
+    win.exec("window.echoSafe = (text, obj) => ({ len: text.length, k: obj.k });")
+    await asyncio.sleep(25)
+    let quotedPayload = "O'Reilly \"Quotes\"\nLine2 <script>"
+    let echoRes = await win.callAsync("echoSafe", quotedPayload, { "k": 99 })
+    assert.equal(echoRes["len"], quotedPayload.len())
+    assert.equal(echoRes["k"], 99)
+
+    win.setTrustedOrigins(["https://strict-only.local/*"])
+    win.exec("window.add(1, 2).catch(e => { window.__originBlocked = String(e); })")
+    let blockedMsg = await waitUntil(win, "window.__originBlocked ?? null")
+    assert.isTrue(blockedMsg.contains("trustedOrigins"))
+    win.setTrustedOrigins(Null)
+
+    win.setSafeErrors(True)
+    win.exec("window.failSync().catch(e => { window.__safeSyncErr = String(e); })")
+    let safeSyncErr = await waitUntil(win, "window.__safeSyncErr ?? null")
+    assert.equal(safeSyncErr, "Action rejected.")
+
+    win.exec("window.failAsync().catch(e => { window.__safeAsyncErr = String(e); })")
+    let safeAsyncErr = await waitUntil(win, "window.__safeAsyncErr ?? null")
+    assert.equal(safeAsyncErr, "Action rejected.")
+    win.setSafeErrors(False)
+
+    let sbWin = new webview.Window({
+        "title": "Sandboxed Window",
+        "width": 400,
+        "height": 300,
+        "visible": False,
+        "sandbox": True,
+        "blockExternal": True
+    })
+    await sbWin.ready()
+    sbWin.setHtml("<title>Locked Local</title><h1>Safe</h1>")
+    await asyncio.sleep(80)
+    sbWin.navigate("https://example.com/")
+    await asyncio.sleep(80)
+    let sbTitle = await sbWin.eval("document.title")
+    assert.equal(sbTitle, "Locked Local")
+    sbWin.close()
+
+    # 11. Close + await runAsync completes cleanly
     let runFut = win.runAsync()
     win.close()
     await runFut

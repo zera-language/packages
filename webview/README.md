@@ -13,6 +13,7 @@ Cross-platform desktop WebView package for Zera featuring native Windows WebView
 - **Bidirectional Event Bus**: `win.emit(event, data)` / `win.on(event, fn)` paired with `window.zera.on(event, fn)` and `window.zera.emit(event, data)` in JavaScript.
 - **Request & Navigation Control**: `win.serveFolder(host, folder)`, `win.onRequest(pattern, handler)` returning `{ "status", "contentType", "body" }`, and cancelable `win.onNavigate(fn)`.
 - **Full WebView2 Capabilities**: `await win.screenshot(path)`, `await win.printToPdf(path)`, `await win.clearBrowsingData(kind)`, `await win.cookies(url)` / `setCookie` / `deleteCookies`, `setMuted` / `isMuted`, `setStatusBar`, `setAcceleratorKeys`, `userDataFolder`, `onNewWindow`, `onDownload`, and `onPermission`.
+- **Security & Safety by Design**: Strict JS identifier validation on `bind`/`unbind` (reserved bridge protection), injection-safe `win.call(fn, ...args)` & `await win.callAsync(fn, ...args)` (blocking `__proto__`/`constructor` paths), `trustedOrigins` policy, `allowedUrls` / `blockExternal`, `safeErrors` redaction, and one-flag `"sandbox": True` hardening.
 - **Desktop Integration**: `webview.alert`, `webview.confirm`, `webview.messageBox`, `webview.openFile`, `webview.openFiles`, `webview.saveFile`, `webview.pickFolder`, `webview.pickColor`, `webview.Menu`, `webview.Tray`, `webview.notify`, `webview.requestSingleInstance`, `webview.focusWindow`.
 
 ## Build
