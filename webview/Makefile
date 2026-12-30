@@ -1,18 +1,34 @@
-# Build native _webview module for Zera
+# Build native _webview module for Zera (portable across any machine / ZERA_HOME layout)
 
 CXX ?= g++
-ZERA_DIR ?= $(firstword $(wildcard ../../zera ../zera))
-ifeq ($(ZERA_DIR),)
+
+# 1. Discover ZERA_DIR cleanly: ZERA_HOME -> zera in PATH (walk up to include/zera.h) -> local repo sibling
+ifndef ZERA_DIR
   ifdef ZERA_HOME
     ZERA_DIR := $(ZERA_HOME)
   else ifeq ($(OS),Windows_NT)
-    ZERA_DIR := $(shell powershell -NoProfile -Command "$$c=Get-Command zera -ErrorAction SilentlyContinue; if($$c){ Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $$c.Source)) }" 2>NUL)
+    ZERA_DIR := $(shell powershell -NoProfile -Command "$$c=Get-Command zera -ErrorAction SilentlyContinue; if($$c){ $$d=Split-Path -Parent $$c.Source; while($$d){ if(Test-Path (Join-Path $$d 'include\zera.h')){ $$d; break }; $$d=Split-Path -Parent $$d } }" 2>NUL)
   else
-    ZERA_DIR := $(shell sh -c 'p=$$(command -v zera 2>/dev/null); [ -n "$$p" ] && dirname "$$(dirname "$$(dirname "$$p")")"' 2>/dev/null)
+    ZERA_DIR := $(shell sh -c 'p=$$(command -v zera 2>/dev/null); if [ -n "$$p" ]; then command -v readlink >/dev/null && p=$$(readlink -f "$$p" 2>/dev/null || printf "%s" "$$p"); d=$$(dirname "$$p"); while [ "$$d" != "/" ]; do if [ -f "$$d/include/zera.h" ]; then printf "%s" "$$d"; break; fi; d=$$(dirname "$$d"); done; fi' 2>/dev/null)
   endif
 endif
+
+ifeq ($(strip $(ZERA_DIR)),)
+  ZERA_DIR := $(firstword $(wildcard ../../zera ../zera /usr/local/zera $(HOME)/.zera))
+endif
+
+# 2. Respect zpm-supplied ZERA_INCLUDE_DIR / ZERA_LIB_DIR, else resolve cleanly (space-safe)
 ZERA_INCLUDE_DIR ?= $(ZERA_DIR)/include
-ZERA_LIB_DIR     ?= $(ZERA_DIR)/build/bin
+ifndef ZERA_LIB_DIR
+  ifeq ($(OS),Windows_NT)
+    ZERA_LIB_DIR := $(shell powershell -NoProfile -Command "$$r='$(ZERA_DIR)'; foreach($$s in @('build\bin','lib','bin','.')){ $$p=Join-Path $$r $$s; if((Test-Path (Join-Path $$p 'libzera.dll.a')) -or (Test-Path (Join-Path $$p 'zera.dll'))){ $$p; break } }" 2>NUL)
+  else
+    ZERA_LIB_DIR := $(shell sh -c 'r="$(ZERA_DIR)"; for s in build/bin lib bin .; do p="$$r/$$s"; if [ -f "$$p/libzera.so" ] || [ -f "$$p/libzera.dylib" ] || [ -f "$$p/libzera.a" ]; then printf "%s" "$$p"; break; fi; done' 2>/dev/null)
+  endif
+  ifeq ($(strip $(ZERA_LIB_DIR)),)
+    ZERA_LIB_DIR := $(ZERA_DIR)/build/bin
+  endif
+endif
 
 SRC_DIR = src
 BUILD_DIR = build
