@@ -50,10 +50,13 @@ assert.isTrue(qs.contains("lang=zera%261"))
 
 assert.equal(utils.validateUrl("  https://example.com/a  "), "https://example.com/a")
 assert.throws(fn(): curl.request("GET", "") end, curl.RequestError)
+assert.throws(fn(): curl.request("GET", "not-a-valid-url") end, curl.RequestError)
 assert.throws(fn(): curl.request("", "https://example.com") end, curl.RequestError)
 assert.throws(fn(): curl.fetchSync("GET", "   ") end, curl.RequestError)
+assert.throws(fn(): curl.fetchSync("GET", "not-a-valid-url") end, curl.RequestError)
 assert.throws(fn(): utils.validateUrl("") end)
 assert.throws(fn(): utils.validateUrl("   ") end)
+assert.throws(fn(): utils.validateUrl("not-a-valid-url") end)
 assert.throws(fn(): utils.validateUrl(123) end)
 
 assert.equal(utils.joinUrl("https://api.local/", "/v1/items"), "https://api.local/v1/items")

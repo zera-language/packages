@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "repository": "https://github.com/zera-language/packages",
-  "generatedAt": "2026-12-30T06:19:22.228Z",
+  "generatedAt": "2026-12-30T19:42:39.676Z",
   "packages": {
     "curl": {
       "name": "curl",

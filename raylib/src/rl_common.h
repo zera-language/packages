@@ -41,6 +41,7 @@ typedef struct {
 } rlAnimListBox;
 
 /* Primitive argument validators. */
+bool rl_requireWindowReady(zeraVM* vm, const char* fn);
 bool rl_checkArity(zeraVM* vm, int argc, int minA, int maxA, const char* fn);
 unsigned char rl_clampByte(double v);
 bool rl_expectNum(zeraVM* vm, zeraValue v, const char* fn, double* out);

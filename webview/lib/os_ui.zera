@@ -70,17 +70,21 @@ fn buildMenu(items):
     let menu = new Menu()
     for spec in items:
         let kind = spec.has("type") ? spec["type"] else "item"
+        let label = spec.has("label") ? "${spec["label"]}" else ""
         match kind:
             case "separator":
                 menu.addSeparator()
             case "check":
                 let chk = spec.has("checked") ? spec["checked"] else False
-                menu.addCheckItem(spec["label"], chk, spec["onClick"])
+                let onClick = spec.has("onClick") ? spec["onClick"] else fn(checked): end
+                menu.addCheckItem(label, chk, onClick)
             case "submenu":
-                let sub = buildMenu(spec["items"])
-                menu.addSubmenu(spec["label"], sub)
+                let children = (spec.has("items") and isArray(spec["items"])) ? spec["items"] else []
+                let sub = buildMenu(children)
+                menu.addSubmenu(label, sub)
             default:
-                menu.addItem(spec["label"], spec["onClick"])
+                let onClick = spec.has("onClick") ? spec["onClick"] else fn(): end
+                menu.addItem(label, onClick)
         end
     end
     return menu

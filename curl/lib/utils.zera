@@ -30,21 +30,25 @@ fn encodeQuery(params):
     return "&".join(pairs)
 end
 
-fn validateUrl(url):
+fn validateUrl(url, requireScheme = True):
     if !isString(url) or url.trim().len() == 0:
         throw new errors.RequestError("URL must be a non-empty string.", "url")
     end
-    return url.trim()
+    let clean = url.trim()
+    if requireScheme and (!clean.contains("://") or clean.startsWith("://")):
+        throw new errors.RequestError("URL must include a scheme (e.g. https://).", "url")
+    end
+    return clean
 end
 
 fn joinUrl(baseUrl, tail):
-    let clean = validateUrl(tail)
-    if baseUrl == Null or baseUrl == "" or clean.startsWith("http://") or clean.startsWith("https://"):
-        return clean
+    let clean = validateUrl(tail, False)
+    if baseUrl == Null or baseUrl == "" or clean.contains("://"):
+        return validateUrl(clean, True)
     end
     let b = baseUrl.endsWith("/") ? baseUrl.slice(0, baseUrl.len() - 1) else baseUrl
     let t = clean.startsWith("/") ? clean else "/${clean}"
-    return "${b}${t}"
+    return validateUrl("${b}${t}", True)
 end
 
 fn _encodePayload(opts, headers):

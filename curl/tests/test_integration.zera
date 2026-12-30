@@ -149,13 +149,22 @@ async fn runIntegrationSuite(baseUrl):
     assert.equal(rs1.header("x-post-hook"), "tagged")
     assert.equal(rs2.json()["headers"]["X-Intercepted"], "yes-2")
 
-    # 8. Streaming download into auto-created nested directory
+    # 8. Streaming download into auto-created nested directory (must NOT leak body memory)
     let dlDir = path.join("tests", "_dl_tmp")
     let dlPath = path.join(dlDir, "sub", "payload.txt")
     let dlRes = await curl.download("${baseUrl}/blob", dlPath)
     assert.equal(dlRes.status, 200)
+    assert.equal(dlRes.body, "")
+    assert.equal(dlRes.bytes, 35)
     assert.isTrue(fs.exists(dlPath))
     assert.equal(fs.read(dlPath), "ZERA-CURL-STREAM-PAYLOAD-0123456789")
+
+    let syncDlPath = path.join(dlDir, "sub", "sync_payload.txt")
+    let syncDlRes = curl.fetchSync("GET", "${baseUrl}/blob", { "saveTo": syncDlPath })
+    assert.equal(syncDlRes.status, 200)
+    assert.equal(syncDlRes.body, "")
+    assert.equal(syncDlRes.bytes, 35)
+    assert.equal(fs.read(syncDlPath), "ZERA-CURL-STREAM-PAYLOAD-0123456789")
     dir.remove(dlDir, True)
 
     # 9. HttpError & maxBytes guard

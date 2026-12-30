@@ -20,6 +20,7 @@ static bool rl_loadImageFromTexture(zeraVM* vm, int argc, zeraValue* args, zeraV
 
 static bool rl_loadImageFromScreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc; (void)args;
+    if (!rl_requireWindowReady(vm, "loadImageFromScreen")) return false;
     *out = rl_boxImage(vm, LoadImageFromScreen());
     return !ZERA_IS_NULL(*out);
 }
@@ -210,7 +211,8 @@ static bool rl_imageText(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     const char* txt = NULL; int size = 0; Color c;
     if (!rl_expectStr(vm, args[0], "imageText", &txt) ||
         !rl_expectInt(vm, args[1], "imageText", &size) ||
-        !rl_expectColor(vm, args[2], "imageText", &c)) return false;
+        !rl_expectColor(vm, args[2], "imageText", &c) ||
+        !rl_requireWindowReady(vm, "imageText")) return false;
     *out = rl_boxImage(vm, ImageText(txt, size, c));
     return !ZERA_IS_NULL(*out);
 }
@@ -432,7 +434,8 @@ static bool rl_imageDrawText(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
         !rl_expectInt(vm, args[2], "imageDrawText", &x) ||
         !rl_expectInt(vm, args[3], "imageDrawText", &y) ||
         !rl_expectInt(vm, args[4], "imageDrawText", &size) ||
-        !rl_expectColor(vm, args[5], "imageDrawText", &c)) return false;
+        !rl_expectColor(vm, args[5], "imageDrawText", &c) ||
+        !rl_requireWindowReady(vm, "imageDrawText")) return false;
     ImageDrawText(dst, txt, x, y, size, c);
     *out = zera_valNull();
     return true;
@@ -443,7 +446,8 @@ static bool rl_imageDrawText(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
 static bool rl_loadTexture(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc;
     const char* path = NULL;
-    if (!rl_expectStr(vm, args[0], "loadTexture", &path)) return false;
+    if (!rl_expectStr(vm, args[0], "loadTexture", &path) ||
+        !rl_requireWindowReady(vm, "loadTexture")) return false;
     *out = rl_boxTexture(vm, LoadTexture(path));
     return !ZERA_IS_NULL(*out);
 }
@@ -451,7 +455,7 @@ static bool rl_loadTexture(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
 static bool rl_loadTextureFromImage(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc;
     Image* img = rl_expectImage(vm, args[0], "loadTextureFromImage");
-    if (img == NULL) return false;
+    if (img == NULL || !rl_requireWindowReady(vm, "loadTextureFromImage")) return false;
     *out = rl_boxTexture(vm, LoadTextureFromImage(*img));
     return !ZERA_IS_NULL(*out);
 }
@@ -460,7 +464,8 @@ static bool rl_loadTextureCubemap(zeraVM* vm, int argc, zeraValue* args, zeraVal
     (void)argc;
     Image* img = rl_expectImage(vm, args[0], "loadTextureCubemap");
     int layout = 0;
-    if (img == NULL || !rl_expectInt(vm, args[1], "loadTextureCubemap", &layout)) return false;
+    if (img == NULL || !rl_expectInt(vm, args[1], "loadTextureCubemap", &layout) ||
+        !rl_requireWindowReady(vm, "loadTextureCubemap")) return false;
     *out = rl_boxTexture(vm, LoadTextureCubemap(*img, layout));
     return !ZERA_IS_NULL(*out);
 }
@@ -469,7 +474,8 @@ static bool rl_loadRenderTexture(zeraVM* vm, int argc, zeraValue* args, zeraValu
     (void)argc;
     int w = 0, h = 0;
     if (!rl_expectInt(vm, args[0], "loadRenderTexture", &w) ||
-        !rl_expectInt(vm, args[1], "loadRenderTexture", &h)) return false;
+        !rl_expectInt(vm, args[1], "loadRenderTexture", &h) ||
+        !rl_requireWindowReady(vm, "loadRenderTexture")) return false;
     *out = rl_boxRenderTexture(vm, LoadRenderTexture(w, h));
     return !ZERA_IS_NULL(*out);
 }

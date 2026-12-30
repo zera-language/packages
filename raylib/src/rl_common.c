@@ -1,5 +1,14 @@
 #include "rl_common.h"
 
+bool rl_requireWindowReady(zeraVM* vm, const char* fn) {
+    if (!IsWindowReady()) {
+        return zera_throwError(
+            vm, ZERA_ERR_RUNTIME,
+            "%s() requires an initialized window (call open() first).", fn);
+    }
+    return true;
+}
+
 bool rl_checkArity(zeraVM* vm, int argc, int minA, int maxA, const char* fn) {
     if (argc < minA || (maxA >= 0 && argc > maxA)) {
         if (minA == maxA) {

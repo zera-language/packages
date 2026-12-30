@@ -13,6 +13,8 @@ typedef struct CurlTask {
     char*               postBody;
     size_t              postLen;
     FILE*               outFile;
+    bool                streamToFile;
+    size_t              bytesWritten;
     CurlBuf             respBody;
     CurlBuf             respHeaders;
     int                 futurePin;
@@ -42,12 +44,12 @@ static size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata
     size_t total = size * nmemb;
     if (total == 0) return 0;
     if (t->outFile != NULL) {
-        if (t->respBody.maxBytes > 0 && t->respBody.len + total > t->respBody.maxBytes) {
+        if (t->respBody.maxBytes > 0 && t->bytesWritten + total > t->respBody.maxBytes) {
             t->respBody.overflow = true;
             return 0;
         }
         size_t written = fwrite(ptr, 1, total, t->outFile);
-        t->respBody.len += written;
+        t->bytesWritten += written;
         return written;
     }
     return curl_buf_append(&t->respBody, ptr, total) ? total : 0;
@@ -124,7 +126,8 @@ static zeraValue build_response_value(zeraVM* vm, CurlTask* t) {
     zera_mapSetStr(vm, map, "status", zera_valInt(vm, (int64_t)status));
     zera_mapSetStr(vm, map, "ok", zera_valBool(status >= 200 && status < 300));
     zera_mapSetStr(vm, map, "elapsedMs", zera_valFloat(elapsedSec * 1000.0));
-    zera_mapSetStr(vm, map, "bytes", zera_valInt(vm, (int64_t)t->respBody.len));
+    size_t respBytes = t->streamToFile ? t->bytesWritten : t->respBody.len;
+    zera_mapSetStr(vm, map, "bytes", zera_valInt(vm, (int64_t)respBytes));
 
     zeraValue urlVal = zera_valCString(vm, effUrl ? effUrl : "");
     zera_push(vm, urlVal);
@@ -141,9 +144,9 @@ static zeraValue build_response_value(zeraVM* vm, CurlTask* t) {
     zera_mapSetStr(vm, map, "headers", hdrs);
     zera_pop(vm);
 
-    zeraValue bodyVal = t->outFile != NULL
+    zeraValue bodyVal = (t->streamToFile || t->respBody.data == NULL)
         ? zera_valString(vm, "", 0)
-        : zera_valString(vm, t->respBody.data ? t->respBody.data : "", (int)t->respBody.len);
+        : zera_valString(vm, t->respBody.data, (int)t->respBody.len);
     zera_push(vm, bodyVal);
     zera_mapSetStr(vm, map, "body", bodyVal);
     zera_pop(vm);
@@ -343,6 +346,7 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
                 zera_throwError(vm, ZERA_ERR_ACCESS, "Failed to open output file '%s' for writing.", p);
                 return false;
             }
+            t->streamToFile = true;
         }
     }
 

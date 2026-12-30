@@ -109,12 +109,14 @@ assert.throws(fn(): win.setTitle("Should Fail") end)
 
 # 3. Declarative Menu (`buildMenu`) + imperative Menu & Submenu
 let built = webview.buildMenu([
+    { "label": "Label Only" },
     { "label": "Open", "onClick": fn(): end },
-    { "type": "check", "label": "Auto-Sync", "checked": True, "onClick": fn(): end },
+    { "type": "check", "label": "Auto-Sync", "checked": True },
     { "type": "separator" },
+    { "type": "submenu", "label": "Empty Submenu" },
     { "type": "submenu", "label": "Export", "items": [
         { "label": "PNG", "onClick": fn(): end },
-        { "label": "PDF", "onClick": fn(): end }
+        { "label": "PDF" }
     ]}
 ])
 assert.notNull(built)

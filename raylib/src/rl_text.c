@@ -4,6 +4,7 @@
 
 static bool rl_getFontDefault(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc; (void)args;
+    if (!rl_requireWindowReady(vm, "defaultFont")) return false;
     *out = rl_boxFont(vm, GetFontDefault(), false);
     return !ZERA_IS_NULL(*out);
 }
@@ -11,7 +12,8 @@ static bool rl_getFontDefault(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
 static bool rl_loadFont(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     (void)argc;
     const char* path = NULL;
-    if (!rl_expectStr(vm, args[0], "loadFont", &path)) return false;
+    if (!rl_expectStr(vm, args[0], "loadFont", &path) ||
+        !rl_requireWindowReady(vm, "loadFont")) return false;
     *out = rl_boxFont(vm, LoadFont(path), true);
     return !ZERA_IS_NULL(*out);
 }
@@ -20,7 +22,8 @@ static bool rl_loadFontEx(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     (void)argc;
     const char* path = NULL; int fontSize = 32;
     if (!rl_expectStr(vm, args[0], "loadFontEx", &path) ||
-        !rl_expectInt(vm, args[1], "loadFontEx", &fontSize)) return false;
+        !rl_expectInt(vm, args[1], "loadFontEx", &fontSize) ||
+        !rl_requireWindowReady(vm, "loadFontEx")) return false;
     *out = rl_boxFont(vm, LoadFontEx(path, fontSize, NULL, 0), true);
     return !ZERA_IS_NULL(*out);
 }
