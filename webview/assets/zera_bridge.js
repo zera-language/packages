@@ -89,6 +89,14 @@
         }
     });
 
+    window.addEventListener("drop", function (ev) {
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0 &&
+            window.chrome && window.chrome.webview &&
+            typeof window.chrome.webview.postMessageWithAdditionalObjects === "function") {
+            window.chrome.webview.postMessageWithAdditionalObjects("__zeraDrop", ev.dataTransfer.files);
+        }
+    });
+
     window.zera = Object.freeze({
         on: on,
         off: off,

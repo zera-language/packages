@@ -1,0 +1,87 @@
+import webview
+import curl
+import asyncio
+
+let win = new webview.Window({
+    "title": "Zera HTTP Inspector (WebView2 + curl + asyncio)",
+    "width": 980,
+    "height": 680,
+    "minWidth": 720,
+    "minHeight": 500,
+    "darkMode": True
+})
+
+win.bind("sendHttp", async fn(method, url, bodyText = ""):
+    let opts = { "timeoutMs": 15000 }
+    if bodyText != Null and bodyText.len() > 0 and method != "GET" and method != "HEAD":
+        opts["body"] = bodyText
+        opts["headers"] = { "Content-Type": "application/json" }
+    end
+    let res = await curl.request(method, url, opts)
+    return {
+        "status": res.status,
+        "ok": res.ok,
+        "elapsedMs": res.elapsedMs,
+        "bytes": res.bytes,
+        "url": res.url,
+        "headers": res.headers,
+        "body": res.body
+    }
+end)
+
+win.setHtml(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Zera HTTP Inspector</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; padding: 20px; }
+  h2 { margin: 0 0 14px; font-weight: 600; color: #38bdf8; }
+  .bar { display: flex; gap: 8px; margin-bottom: 12px; }
+  select, input, textarea, button { font: inherit; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; padding: 9px 12px; }
+  input { flex: 1; }
+  button { background: #0284c7; border-color: #0284c7; cursor: pointer; font-weight: 600; padding: 9px 20px; }
+  button:hover { background: #0ea5e9; }
+  textarea { width: 100%; height: 90px; font-family: ui-monospace, monospace; margin-bottom: 12px; }
+  .meta { font-size: 13px; color: #94a3b8; margin-bottom: 8px; }
+  pre { background: #020617; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; overflow: auto; max-height: 360px; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+  <h2>Zera HTTP Inspector</h2>
+  <div class="bar">
+    <select id="method">
+      <option>GET</option>
+      <option>POST</option>
+      <option>PUT</option>
+      <option>PATCH</option>
+      <option>DELETE</option>
+    </select>
+    <input id="url" value="https://httpbin.org/get" placeholder="https://..." />
+    <button id="sendBtn">Send</button>
+  </div>
+  <textarea id="reqBody" placeholder="Optional JSON request body (for POST/PUT/PATCH)..."></textarea>
+  <div class="meta" id="meta">Ready — requests run asynchronously via libcurl + Zera Event Loop.</div>
+  <pre id="output">Response will appear here...</pre>
+  <script>
+    document.getElementById("sendBtn").onclick = async () => {
+      const m = document.getElementById("method").value;
+      const u = document.getElementById("url").value;
+      const b = document.getElementById("reqBody").value;
+      document.getElementById("meta").textContent = "Sending " + m + " " + u + "...";
+      try {
+        const r = await window.zera.call("sendHttp", m, u, b);
+        document.getElementById("meta").textContent =
+          "Status: " + r.status + " | Time: " + Math.round(r.elapsedMs) + " ms | Bytes: " + r.bytes;
+        document.getElementById("output").textContent = r.body;
+      } catch (err) {
+        document.getElementById("meta").textContent = "Error";
+        document.getElementById("output").textContent = String(err);
+      }
+    };
+  </script>
+</body>
+</html>`)
+
+win.run()

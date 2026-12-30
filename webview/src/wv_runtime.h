@@ -106,6 +106,8 @@ struct WinEntry {
     int onNewWindowPin  = -1;
     int onDownloadPin   = -1;
     int onPermissionPin = -1;
+    int onFileDropPin   = -1;
+    int watchCallbackPin = -1;
 
     // Optional Zera async-task awaiter helper for async `bind()` callbacks: `fn(seq, task)`.
     int asyncBindHelperPin = -1;
@@ -139,6 +141,10 @@ struct WinEntry {
     int64_t                  newWindowToken = 0;
     int64_t                  permissionToken = 0;
     int64_t                  downloadToken = 0;
+    int64_t                  webMessageToken = 0;
+    HANDLE                   watchHandle = INVALID_HANDLE_VALUE;
+    std::string              watchFolderPath;
+    uint64_t                 watchLastMs = 0;
 #endif
 };
 
@@ -171,6 +177,7 @@ RuntimeState& rt();
 // Lifecycle & event loop integration
 void wvEnsureRuntime(zeraVM* vm);
 void wvPumpTick(int maxWaitMs, bool* outDidWork);
+void wvPlatformTick();
 bool wvHasPendingWork();
 void wvCleanupAll();
 

@@ -364,6 +364,16 @@ class Window:
         return self
     end
 
+    watchFolder(folder, callback = Null):
+        native.winWatchFolder(self._handle, folder, callback)
+        return self
+    end
+
+    unwatchFolder():
+        native.winUnwatchFolder(self._handle)
+        return self
+    end
+
     serveFolder(host, folder):
         native.winServeFolder(self._handle, host, folder)
         return self
@@ -668,6 +678,11 @@ class Window:
 
     onPermission(handler):
         native.winOnEvent(self._handle, "permission", handler)
+        return self
+    end
+
+    onFileDrop(handler):
+        native.winOnEvent(self._handle, "fileDrop", handler)
         return self
     end
 end

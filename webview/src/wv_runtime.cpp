@@ -582,6 +582,33 @@ void wvPumpTick(int maxWaitMs, bool* outDidWork) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+
+    // Non-blocking check of watched dev folders (live reload).
+    ULONGLONG nowTick = GetTickCount64();
+    for (auto& kv : state.windows) {
+        WinEntry* win = kv.second.get();
+        if (!win || win->closed || win->watchHandle == INVALID_HANDLE_VALUE) continue;
+        if (WaitForSingleObject(win->watchHandle, 0) == WAIT_OBJECT_0) {
+            FindNextChangeNotification(win->watchHandle);
+            if (win->watchLastMs == 0 || nowTick - win->watchLastMs >= 80) {
+                win->watchLastMs = nowTick;
+                didWork = true;
+                if (state.vm && win->watchCallbackPin >= 0) {
+                    zeraValue dirVal = zera_valString(state.vm, win->watchFolderPath.data(),
+                                                      static_cast<int>(win->watchFolderPath.size()));
+                    zera_push(state.vm, dirVal);
+                    wvCallPin(state.vm, win->watchCallbackPin, 1, &dirVal);
+                    zera_pop(state.vm);
+                } else if (win->wv) {
+                    webview_eval(win->wv, "location.reload();");
+                }
+            }
+        }
+    }
+#elif defined(__linux__) || defined(__APPLE__)
+    (void)maxWaitMs;
+    wvPlatformTick();
+    didWork = true;
 #else
     (void)maxWaitMs;
 #endif

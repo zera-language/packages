@@ -36,6 +36,14 @@ fn get(id):
     return winMod.getWindow(id)
 end
 
+fn isAvailable():
+    return native.isAvailable()
+end
+
+fn runtimeInfo():
+    return native.runtimeInfo()
+end
+
 let alert                 = uiMod.alert
 let confirm               = uiMod.confirm
 let messageBox            = uiMod.messageBox

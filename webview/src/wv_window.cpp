@@ -4,9 +4,15 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <ole2.h>
+#include <shellapi.h>
 #include <shlwapi.h>
 #include <windowsx.h>
 #include "vendor/WebView2.h"
+#elif defined(__linux__)
+#include <gtk/gtk.h>
+#include <webkit2/webkit2.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #endif
 
 #include <algorithm>
@@ -395,6 +401,32 @@ static LRESULT CALLBACK wvSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         case WM_KILLFOCUS:
             if (vm && e->onBlurPin >= 0) wvCallPin(vm, e->onBlurPin, 0, nullptr);
             break;
+        case WM_DROPFILES: {
+            HDROP hDrop = reinterpret_cast<HDROP>(wParam);
+            if (hDrop) {
+                UINT count = DragQueryFileW(hDrop, 0xFFFFFFFFu, nullptr, 0);
+                if (vm && e->onFileDropPin >= 0 && count > 0) {
+                    zeraValue arr = zera_valArray(vm);
+                    zera_push(vm, arr);
+                    for (UINT i = 0; i < count; i++) {
+                        UINT needed = DragQueryFileW(hDrop, i, nullptr, 0);
+                        std::wstring buf(static_cast<size_t>(needed + 1), L'\0');
+                        if (DragQueryFileW(hDrop, i, &buf[0], needed + 1) > 0) {
+                            buf.resize(needed);
+                            std::string utf8 = wvWideToUtf8(buf);
+                            zeraValue sv = zera_valString(vm, utf8.data(), static_cast<int>(utf8.size()));
+                            zera_push(vm, sv);
+                            zera_arrayAppend(vm, arr, sv);
+                            zera_pop(vm);
+                        }
+                    }
+                    wvCallPin(vm, e->onFileDropPin, 1, &arr);
+                    zera_pop(vm);
+                }
+                DragFinish(hDrop);
+            }
+            return 0;
+        }
         case WM_CLOSE: {
             if (vm && e->onClosePin >= 0) {
                 zeraValue res = ZERA_NULL_VAL;
@@ -943,6 +975,73 @@ static void attachWebView2Events(WinEntry* e) {
         }
     }
 
+    // WebMessageReceived -> handles HTML5 dropped files via ICoreWebView2File (`__zeraDrop`)
+    {
+        EventRegistrationToken tok{};
+        auto* h = makeW2Callback<
+            ICoreWebView2WebMessageReceivedEventHandler,
+            ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+            IID_ICoreWebView2WebMessageReceivedEventHandler,
+            [winId](ICoreWebView2* /*sender*/, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                WinEntry* win = wvFindWindow(winId);
+                zeraVM* vm = rt().vm;
+                if (!win || win->closed || !vm || win->onFileDropPin < 0) return S_OK;
+
+                LPWSTR wMsg = nullptr;
+                std::string msgStr;
+                if (SUCCEEDED(args->TryGetWebMessageAsString(&wMsg)) && wMsg) {
+                    msgStr = wvWideToUtf8(wMsg);
+                    CoTaskMemFree(wMsg);
+                }
+                if (msgStr != "__zeraDrop") return S_OK;
+
+                ICoreWebView2WebMessageReceivedEventArgs2* args2 = nullptr;
+                if (FAILED(args->QueryInterface(IID_ICoreWebView2WebMessageReceivedEventArgs2,
+                                                reinterpret_cast<void**>(&args2))) || !args2) {
+                    return S_OK;
+                }
+                ICoreWebView2ObjectCollectionView* objs = nullptr;
+                if (SUCCEEDED(args2->get_AdditionalObjects(&objs)) && objs) {
+                    UINT32 count = 0;
+                    objs->get_Count(&count);
+                    if (count > 0) {
+                        zeraValue arr = zera_valArray(vm);
+                        zera_push(vm, arr);
+                        for (UINT32 i = 0; i < count; i++) {
+                            IUnknown* item = nullptr;
+                            if (SUCCEEDED(objs->GetValueAtIndex(i, &item)) && item) {
+                                ICoreWebView2File* f = nullptr;
+                                if (SUCCEEDED(item->QueryInterface(IID_ICoreWebView2File,
+                                                                   reinterpret_cast<void**>(&f))) && f) {
+                                    LPWSTR wp = nullptr;
+                                    if (SUCCEEDED(f->get_Path(&wp)) && wp) {
+                                        std::string utf8 = wvWideToUtf8(wp);
+                                        zeraValue sv = zera_valString(vm, utf8.data(), static_cast<int>(utf8.size()));
+                                        zera_push(vm, sv);
+                                        zera_arrayAppend(vm, arr, sv);
+                                        zera_pop(vm);
+                                        CoTaskMemFree(wp);
+                                    }
+                                    f->Release();
+                                }
+                                item->Release();
+                            }
+                        }
+                        if (zera_arrayLength(arr) > 0) {
+                            wvCallPin(vm, win->onFileDropPin, 1, &arr);
+                        }
+                        zera_pop(vm);
+                    }
+                    objs->Release();
+                }
+                args2->Release();
+                return S_OK;
+            });
+        core->add_WebMessageReceived(h, &tok);
+        h->Release();
+        e->webMessageToken = tok.value;
+    }
+
     e->ready = true;
 
     // Drain any css() or eval() calls queued while WebView2 initialized asynchronously.
@@ -1033,6 +1132,8 @@ void wvFinalizeWindowCleanup(WinEntry* e) {
         wvUnpin(vm, e->onNewWindowPin);
         wvUnpin(vm, e->onDownloadPin);
         wvUnpin(vm, e->onPermissionPin);
+        wvUnpin(vm, e->onFileDropPin);
+        wvUnpin(vm, e->watchCallbackPin);
         wvUnpin(vm, e->asyncBindHelperPin);
 
         for (auto& kv : e->boundPins) {
@@ -1089,6 +1190,11 @@ void wvFinalizeWindowCleanup(WinEntry* e) {
             }
             e->downloadToken = 0;
         }
+        if (e->webMessageToken) {
+            EventRegistrationToken t{ e->webMessageToken };
+            e->coreWebView->remove_WebMessageReceived(t);
+            e->webMessageToken = 0;
+        }
         e->coreWebView->Release();
         e->coreWebView = nullptr;
     }
@@ -1107,6 +1213,10 @@ void wvFinalizeWindowCleanup(WinEntry* e) {
     if (e->customIcon) {
         DestroyIcon(e->customIcon);
         e->customIcon = nullptr;
+    }
+    if (e->watchHandle != INVALID_HANDLE_VALUE) {
+        FindCloseChangeNotification(e->watchHandle);
+        e->watchHandle = INVALID_HANDLE_VALUE;
     }
 #endif
 
@@ -1378,6 +1488,7 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         rt().hwndToWinId[hwnd] = entry->id;
         entry->subclassInstalled =
             (SetWindowSubclass(hwnd, wvSubclassProc, kSubclassId, static_cast<DWORD_PTR>(entry->id)) == TRUE);
+        DragAcceptFiles(hwnd, TRUE);
 
         if (frameless) applyFrameless(hwnd, true, resizable);
         else if (!resizable) applyResizable(hwnd, false, false);
@@ -1992,6 +2103,12 @@ static bool fnWinReload(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->Reload();
     else webview_eval(e->wv, "location.reload();");
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) webkit_web_view_reload(wv);
+    else webview_eval(e->wv, "location.reload();");
+#else
+    webview_eval(e->wv, "location.reload();");
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2002,6 +2119,9 @@ static bool fnWinStop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->Stop();
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) webkit_web_view_stop_loading(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2012,6 +2132,9 @@ static bool fnWinBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->GoBack();
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) webkit_web_view_go_back(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2022,6 +2145,9 @@ static bool fnWinForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     if (!e) return false;
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->GoForward();
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) webkit_web_view_go_forward(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2030,22 +2156,30 @@ static bool fnWinForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
 static bool fnWinCanGoBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     WinEntry* e = requireOpenWin(vm, args[0], "canGoBack");
     if (!e) return false;
-    BOOL can = FALSE;
+    bool can = false;
 #ifdef _WIN32
-    if (e->coreWebView) e->coreWebView->get_CanGoBack(&can);
+    BOOL b = FALSE;
+    if (e->coreWebView && SUCCEEDED(e->coreWebView->get_CanGoBack(&b))) can = (b != FALSE);
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) can = (webkit_web_view_can_go_back(wv) != FALSE);
 #endif
-    *out = zera_valBool(can != FALSE);
+    *out = zera_valBool(can);
     return true;
 }
 
 static bool fnWinCanGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     WinEntry* e = requireOpenWin(vm, args[0], "canGoForward");
     if (!e) return false;
-    BOOL can = FALSE;
+    bool can = false;
 #ifdef _WIN32
-    if (e->coreWebView) e->coreWebView->get_CanGoForward(&can);
+    BOOL b = FALSE;
+    if (e->coreWebView && SUCCEEDED(e->coreWebView->get_CanGoForward(&b))) can = (b != FALSE);
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) can = (webkit_web_view_can_go_forward(wv) != FALSE);
 #endif
-    *out = zera_valBool(can != FALSE);
+    *out = zera_valBool(can);
     return true;
 }
 
@@ -2060,6 +2194,12 @@ static bool fnWinUrl(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
             url = wvWideToUtf8(u);
             CoTaskMemFree(u);
         }
+    }
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) {
+        const gchar* u = webkit_web_view_get_uri(wv);
+        if (u) url = u;
     }
 #endif
     *out = zera_valString(vm, url.data(), static_cast<int>(url.size()));
@@ -2077,6 +2217,12 @@ static bool fnWinPageTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
             t = wvWideToUtf8(w);
             CoTaskMemFree(w);
         }
+    }
+#elif defined(__linux__)
+    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+    if (wv) {
+        const gchar* s = webkit_web_view_get_title(wv);
+        if (s) t = s;
     }
 #endif
     *out = zera_valString(vm, t.data(), static_cast<int>(t.size()));
@@ -2990,6 +3136,7 @@ static bool fnWinOnEvent(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     else if (ev == "newWindow")  slot = &e->onNewWindowPin;
     else if (ev == "download")   slot = &e->onDownloadPin;
     else if (ev == "permission") slot = &e->onPermissionPin;
+    else if (ev == "fileDrop")   slot = &e->onFileDropPin;
     else {
         return zera_throwError(vm, ZERA_ERR_VALUE, "Unknown window event '%s'.", ev.c_str());
     }
@@ -3225,6 +3372,161 @@ static bool fnAppWindowIds(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraVa
     return true;
 }
 
+void wvPlatformTick() {
+#ifdef __linux__
+    int n = 0;
+    while (n < 128 && gtk_events_pending()) {
+        gtk_main_iteration_do(FALSE);
+        n++;
+    }
+#elif defined(__APPLE__)
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
+#endif
+}
+
+static bool fnWinWatchFolder(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "watchFolder expects (window, folder[, callback]).");
+    WinEntry* e = requireOpenWin(vm, args[0], "watchFolder");
+    if (!e) return false;
+    std::string dir;
+    if (!wvExpectStrArg(vm, args[1], "watchFolder(folder)", dir)) return false;
+
+    zeraValue cb = (argc >= 3) ? args[2] : ZERA_NULL_VAL;
+    if (!zera_isNull(cb) && !zera_isCallable(cb)) {
+        return zera_throwError(vm, ZERA_ERR_TYPE, "watchFolder callback must be a function or Null.");
+    }
+
+#ifdef _WIN32
+    if (e->watchHandle != INVALID_HANDLE_VALUE) {
+        FindCloseChangeNotification(e->watchHandle);
+        e->watchHandle = INVALID_HANDLE_VALUE;
+    }
+    HANDLE h = FindFirstChangeNotificationW(
+        wvUtf8ToWide(dir).c_str(), TRUE,
+        FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE);
+    if (h == INVALID_HANDLE_VALUE) {
+        return zera_throwError(vm, ZERA_ERR_VALUE, "watchFolder(): failed to watch directory '%s'.", dir.c_str());
+    }
+    e->watchHandle = h;
+    e->watchFolderPath = dir;
+    e->watchLastMs = 0;
+    wvReplacePin(vm, e->watchCallbackPin, cb);
+#else
+    (void)dir;
+    wvReplacePin(vm, e->watchCallbackPin, cb);
+#endif
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+static bool fnWinUnwatchFolder(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
+    WinEntry* e = requireOpenWin(vm, args[0], "unwatchFolder");
+    if (!e) return false;
+#ifdef _WIN32
+    if (e->watchHandle != INVALID_HANDLE_VALUE) {
+        FindCloseChangeNotification(e->watchHandle);
+        e->watchHandle = INVALID_HANDLE_VALUE;
+    }
+    e->watchFolderPath.clear();
+#endif
+    wvUnpin(vm, e->watchCallbackPin);
+    *out = ZERA_NULL_VAL;
+    return true;
+}
+
+#ifdef _WIN32
+static bool detectWebView2Version(std::string& outVer) {
+    const wchar_t* paths[2] = {
+        L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        L"SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    };
+    HKEY roots[2] = { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER };
+    for (HKEY root : roots) {
+        for (const wchar_t* sub : paths) {
+            HKEY hKey = nullptr;
+            if (RegOpenKeyExW(root, sub, 0, KEY_READ, &hKey) == ERROR_SUCCESS && hKey) {
+                wchar_t buf[128] = {};
+                DWORD bytes = sizeof(buf);
+                DWORD type = 0;
+                if (RegQueryValueExW(hKey, L"pv", nullptr, &type,
+                                     reinterpret_cast<LPBYTE>(buf), &bytes) == ERROR_SUCCESS &&
+                    (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0] != L'\0') {
+                    std::wstring wv(buf);
+                    std::string sv = wvWideToUtf8(wv);
+                    RegCloseKey(hKey);
+                    if (!sv.empty() && sv != "0.0.0.0") {
+                        outVer = std::move(sv);
+                        return true;
+                    }
+                } else {
+                    RegCloseKey(hKey);
+                }
+            }
+        }
+    }
+    return false;
+}
+#endif
+
+static bool fnIsAvailable(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    (void)vm;
+    bool avail = false;
+#ifdef _WIN32
+    std::string ver;
+    avail = detectWebView2Version(ver);
+#elif defined(__linux__)
+    avail = (webkit_get_major_version() >= 2);
+#elif defined(__APPLE__)
+    avail = true;
+#endif
+    *out = zera_valBool(avail);
+    return true;
+}
+
+static bool fnRuntimeInfo(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValue* out) {
+    bool avail = false;
+    std::string rtVer;
+    std::string engine = "unknown";
+    std::string plat = "unknown";
+#ifdef _WIN32
+    plat = "windows";
+    engine = "webview2";
+    avail = detectWebView2Version(rtVer);
+#elif defined(__linux__)
+    plat = "linux";
+    engine = "webkitgtk";
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%u.%u.%u",
+                  webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
+    rtVer = buf;
+    avail = true;
+#elif defined(__APPLE__)
+    plat = "macos";
+    engine = "wkwebview";
+    rtVer = "system";
+    avail = true;
+#endif
+    const webview_version_info_t* v = webview_version();
+    std::string wvVer = v ? v->version_number : "0.12.0";
+
+    zeraValue m = zera_valMap(vm);
+    zera_push(vm, m);
+    auto setS = [&](const char* k, const std::string& val) {
+        zeraValue sv = zera_valString(vm, val.data(), static_cast<int>(val.size()));
+        zera_push(vm, sv);
+        zera_mapSetStr(vm, m, k, sv);
+        zera_pop(vm);
+    };
+    zera_mapSetStr(vm, m, "available", zera_valBool(avail));
+    setS("runtimeVersion", rtVer);
+    setS("webviewVersion", wvVer);
+    setS("engine", engine);
+    setS("platform", plat);
+    zera_pop(vm);
+    *out = m;
+    return true;
+}
+
 void wvRegisterWindowFns(std::vector<zeraModuleEntry>& out) {
     auto add = [&](const char* name, zeraBuiltinFn fn, int arity) {
         out.push_back(zeraModuleEntry{ name, arity, fn, false, ZERA_NULL_VAL });
@@ -3299,8 +3601,12 @@ void wvRegisterWindowFns(std::vector<zeraModuleEntry>& out) {
     add("winDeleteCookies",     fnWinDeleteCookies,     -1);
     add("winLoadFile",          fnWinLoadFile,          2);
     add("winInjectCss",         fnWinInjectCss,         2);
+    add("winWatchFolder",       fnWinWatchFolder,      -1);
+    add("winUnwatchFolder",     fnWinUnwatchFolder,     1);
     add("winInfo",              fnWinInfo,              1);
     add("appWindowIds",         fnAppWindowIds,         0);
+    add("isAvailable",          fnIsAvailable,          0);
+    add("runtimeInfo",          fnRuntimeInfo,          0);
     add("winInitScript",        fnWinInitScript,        2);
     add("winExec",              fnWinExec,              2);
     add("winEvalAsync",         fnWinEvalAsync,         2);

@@ -1,0 +1,21 @@
+import curl
+import asyncio
+
+async fn main():
+    let api = new curl.Session({
+        "baseUrl": "https://httpbin.org",
+        "headers": { "X-Client": "Zera-curl" },
+        "timeoutMs": 10000
+    })
+
+    let responses = await asyncio.gather([
+        api.get("/get", { "params": { "step": 1 } }),
+        api.post("/post", { "json": { "hello": "zera" } })
+    ])
+
+    for r in responses:
+        print(r.url, "-> status:", r.status, "ms:", r.elapsedMs)
+    end
+end
+
+asyncio.run(main())

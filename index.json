@@ -1,8 +1,38 @@
 {
   "registryVersion": 1,
   "repository": "https://github.com/zera-language/packages",
-  "generatedAt": "2026-12-29T23:10:40.996Z",
+  "generatedAt": "2026-12-30T05:47:30.565Z",
   "packages": {
+    "curl": {
+      "name": "curl",
+      "version": "1.0.0",
+      "description": "High-performance HTTP/HTTPS client package for Zera powered by libcurl and curl_multi with native async/await Event Loop integration, Sessions, streaming downloads, and TLS security.",
+      "author": {
+        "name": "Harizi Riyadh",
+        "email": "hariziriyadh@gmail.com"
+      },
+      "license": "MIT",
+      "repository": {
+        "type": "git",
+        "url": "https://github.com/zera-language/packages.git",
+        "directory": "curl"
+      },
+      "homepage": "https://zera-language.github.io",
+      "documentation": "https://zera-language.github.io/packages/curl",
+      "zera": {
+        "version": ">=1.0.0"
+      },
+      "build": {
+        "command": "make",
+        "clean": "make clean",
+        "output": {
+          "windows": "_curl.dll",
+          "linux": "_curl.so",
+          "macos": "_curl.dylib"
+        }
+      },
+      "dependencies": {}
+    },
     "raylib": {
       "name": "raylib",
       "version": "1.0.0",

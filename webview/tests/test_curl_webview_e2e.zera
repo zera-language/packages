@@ -1,0 +1,71 @@
+import webview
+import curl
+import asyncio
+import os
+import assert
+
+async fn waitUntil(win, expr, timeoutMs = 4000):
+    let elapsed = 0
+    while elapsed < timeoutMs:
+        let v = await win.eval(expr)
+        if v != Null:
+            return v
+        end
+        await asyncio.sleep(25)
+        elapsed += 25
+    end
+    throw new RuntimeError("Timed out waiting for: " + expr)
+end
+
+async fn main():
+    let baseUrl = os.getEnv("ZERA_CURL_TEST_URL")
+    assert.notNull(baseUrl)
+
+    let win = new webview.Window({
+        "title": "Curl + WebView Integration",
+        "width": 640,
+        "height": 420,
+        "visible": False
+    })
+
+    # Async bound handler uses curl + asyncio.gather while WebView event loop pumps smoothly
+    win.bind("fetchDashboard", async fn():
+        let results = await asyncio.gather([
+            curl.get(baseUrl + "/echo?item=users"),
+            curl.post(baseUrl + "/echo", { "json": { "active": 7 } })
+        ])
+        return {
+            "item": results[0].json()["query"]["item"],
+            "active": results[1].json()["json"]["active"]
+        }
+    end)
+
+    await win.ready()
+    win.setHtml(`<!DOCTYPE html>
+<html>
+<body>
+  <h1 id="status">Loading</h1>
+  <script>
+    window.loadDash = async () => {
+      const data = await window.zera.call("fetchDashboard");
+      document.getElementById("status").textContent = data.item + ":" + data.active;
+      window.__dashDone = data;
+    };
+  </script>
+</body>
+</html>`)
+    await asyncio.sleep(80)
+
+    win.call("loadDash")
+    let dash = await waitUntil(win, "window.__dashDone ?? null")
+    assert.equal(dash["item"], "users")
+    assert.equal(dash["active"], 7)
+
+    let domText = await win.eval("document.getElementById('status').textContent")
+    assert.equal(domText, "users:7")
+
+    win.close()
+    print("Integrated webview + curl + asyncio.gather E2E test passed!")
+end
+
+asyncio.run(main())

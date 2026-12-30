@@ -18,7 +18,7 @@ ifeq ($(OS),Windows_NT)
   TARGET = _webview.dll
   CXXFLAGS = $(CXXFLAGS_COMMON) -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN
   LDFLAGS = -shared -static-libgcc -static-libstdc++ -L"$(ZERA_DIR)/build/bin" -lzera \
-            -lole32 -loleaut32 -luuid -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lgdi32 -ldwmapi -luser32
+            -lole32 -loleaut32 -luuid -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lgdi32 -ldwmapi -luser32 -ladvapi32
   MKDIR = if not exist $(subst /,\,$(1)) mkdir $(subst /,\,$(1))
   RM_RF = if exist $(subst /,\,$(1)) rmdir /S /Q $(subst /,\,$(1))
   RM_F  = if exist $(subst /,\,$(1)) del /Q $(subst /,\,$(1))

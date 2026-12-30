@@ -197,6 +197,21 @@ async fn main():
     assert.equal(wInfo["id"], win.id())
     assert.equal(wInfo["pageTitle"], "Zera WebView Live")
 
+    # 9c. File drop handler registration + watchFolder live reload test
+    win.onFileDrop(fn(paths): print("Dropped:", paths) end)
+    let watched = False
+    win.watchFolder("tests", fn(dir): watched = True end)
+    let watchTmp = path.join("tests", "_watch_probe.tmp")
+    fs.write(watchTmp, "trigger")
+    let wdDeadline = 0
+    while !watched and wdDeadline < 2000:
+        await asyncio.sleep(30)
+        wdDeadline += 30
+    end
+    win.unwatchFolder()
+    if fs.exists(watchTmp): fs.remove(watchTmp) end
+    assert.isTrue(watched)
+
     let cleared = await win.clearBrowsingData("cache")
     assert.isTrue(cleared)
 
