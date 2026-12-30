@@ -1,7 +1,27 @@
 import webview
+import fs
+import dir
+import path
 import assert
 
-# 1. Runtime & availability
+# 1. Runtime constants, exception classes & availability
+assert.equal(webview.DEFAULT_WIDTH, 960)
+assert.equal(webview.DEFAULT_HEIGHT, 640)
+assert.equal(webview.MIN_ZOOM, 0.25)
+assert.equal(webview.MAX_ZOOM, 5.0)
+
+let wvErr = new webview.WebViewError("bad op")
+assert.isTrue(wvErr instanceof webview.WebViewError)
+assert.isTrue(wvErr instanceof RuntimeError)
+
+let closedErr = new webview.WindowClosedError("already closed")
+assert.isTrue(closedErr instanceof webview.WindowClosedError)
+assert.isTrue(closedErr instanceof webview.WebViewError)
+
+let secErr = new webview.SecurityError("untrusted")
+assert.isTrue(secErr instanceof webview.SecurityError)
+assert.isTrue(secErr instanceof ValueError)
+
 let ver = webview.version()
 assert.notNull(ver)
 assert.isTrue(ver.len() > 0)
@@ -20,6 +40,8 @@ let win = new webview.Window({
     "alwaysOnTop": False
 })
 
+assert.isTrue(win instanceof webview.Window)
+assert.isTrue(win instanceof webview.WebSurface)
 assert.isFalse(win.isClosed())
 assert.isFalse(win.isVisible())
 assert.equal(win.title(), "Unit Window")
@@ -61,32 +83,43 @@ assert.isFalse(win.isAlwaysOnTop())
 win.setZoom(1.25)
 assert.equal(win.zoom(), 1.25)
 
+win.setResizable(True)
+win.setOpacity(0.95)
+win.setBackground(16, 24, 40, 255)
+win.flash(False)
+
+# File/dir existence guards raise WebViewError
+assert.throws(fn(): win.loadFile("does/not/exist.html") end, webview.WebViewError)
+assert.throws(fn(): win.serveFolder("app.local", "does/not/exist") end, webview.WebViewError)
+assert.throws(fn(): win.setIcon("does/not/exist.ico") end, webview.WebViewError)
+assert.throws(fn(): win.watchFolder("does/not/exist") end, webview.WebViewError)
+
 # Security validation on bind / unbind / call identifiers & reserved names
-assert.throws(fn():
-    win.bind("bad);alert(1);//", fn(): end)
-end)
-assert.throws(fn():
-    win.bind("__zeraEmit", fn(): end)
-end)
-assert.throws(fn():
-    win.unbind("__zeraStartDrag")
-end)
-assert.throws(fn():
-    win.call("__proto__.x", 1)
-end)
-assert.throws(fn():
-    win.call("alert(1)", 1)
-end)
+assert.throws(fn(): win.bind("bad);alert(1);//", fn(): end) end)
+assert.throws(fn(): win.bind("__zeraEmit", fn(): end) end)
+assert.throws(fn(): win.unbind("__zeraStartDrag") end)
+assert.throws(fn(): win.call("__proto__.x", 1) end)
+assert.throws(fn(): win.call("alert(1)", 1) end)
 
 win.close()
 assert.isTrue(win.isClosed())
 
-# Operating on a closed window raises a clear runtime error
-assert.throws(fn():
-    win.setTitle("Should Fail")
-end)
+# Operating on a closed window raises a clear error
+assert.throws(fn(): win.setTitle("Should Fail") end)
 
-# 3. Menu & Submenu construction & cleanup
+# 3. Declarative Menu (`buildMenu`) + imperative Menu & Submenu
+let built = webview.buildMenu([
+    { "label": "Open", "onClick": fn(): end },
+    { "type": "check", "label": "Auto-Sync", "checked": True, "onClick": fn(): end },
+    { "type": "separator" },
+    { "type": "submenu", "label": "Export", "items": [
+        { "label": "PNG", "onClick": fn(): end },
+        { "label": "PDF", "onClick": fn(): end }
+    ]}
+])
+assert.notNull(built)
+built.destroy()
+
 let menu = new webview.Menu()
 let checkId = menu.addCheckItem("Enabled", True, fn(): end)
 assert.isTrue(checkId > 0)
@@ -108,4 +141,4 @@ let id = "zera_unit_unique_lock_001"
 assert.isTrue(webview.requestSingleInstance(id))
 assert.isFalse(webview.requestSingleInstance(id))
 
-print("Unit tests passed! WebView version:", ver)
+print("WebView unit tests passed! WebView version:", ver)

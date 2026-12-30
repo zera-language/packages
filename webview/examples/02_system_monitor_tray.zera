@@ -1,0 +1,107 @@
+# Real-world Example 02: System Monitor with Tray Icon, BuildMenu, Event Bus & Snapshot Export.
+
+import webview
+import asyncio
+import datetime
+import lang
+import path
+
+async fn main():
+    if !webview.requestSingleInstance("zera_sys_monitor_tray_v1"):
+        webview.notify("Zera Monitor", "Another monitor window is already open.")
+        return
+    end
+
+    let win = new webview.Window({
+        "title": "Zera Live Telemetry",
+        "width": 720,
+        "height": 460,
+        "darkMode": True,
+        "html": `<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; border: 1px solid #334155; }
+    .val { font-size: 24px; font-weight: 700; color: #38bdf8; margin-top: 6px; }
+    button { background: #0284c7; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h2>Zera VM &amp; Window Telemetry</h2>
+  <div class="cards">
+    <div class="card"><div>VM Memory</div><div class="val" id="mem">--</div></div>
+    <div class="card"><div>Window Size</div><div class="val" id="dim">--</div></div>
+    <div class="card"><div>Zoom</div><div class="val" id="zoom">100%</div></div>
+  </div>
+  <button onclick="window.zera.call('takeSnapshot')">Export PNG &amp; PDF Snapshot</button>
+  <p id="msg" style="color:#94a3b8;font-size:13px"></p>
+  <script>
+    window.zera.on('metrics', (m) => {
+      document.getElementById('mem').textContent = (m.memBytes / 1024).toFixed(0) + ' KB';
+      document.getElementById('dim').textContent = m.width + 'x' + m.height;
+      document.getElementById('zoom').textContent = Math.round(m.zoom * 100) + '%';
+    });
+    window.zera.on('snapshotDone', (info) => {
+      document.getElementById('msg').textContent = 'Saved: ' + info;
+    });
+  </script>
+</body>
+</html>`
+    })
+
+    let liveFeed = True
+    let tray = new webview.Tray({ "tooltip": "Zera Live Telemetry" })
+    let menu = webview.buildMenu([
+        { "label": "Show Monitor", "onClick": fn(): win.show().focus() end },
+        { "label": "Hide to Tray", "onClick": fn(): win.hide() end },
+        { "type": "check", "label": "Live Metrics Feed", "checked": True, "onClick": fn(checked):
+            liveFeed = checked
+        end },
+        { "type": "submenu", "label": "Zoom Level", "items": [
+            { "label": "100%", "onClick": fn(): win.setZoom(1.0) end },
+            { "label": "125%", "onClick": fn(): win.setZoom(1.25) end }
+        ]},
+        { "type": "separator" },
+        { "label": "Quit Monitor", "onClick": fn(): win.close() end }
+    ])
+    tray.setMenu(menu)
+    tray.onClick(fn():
+        if win.isVisible():
+            win.hide()
+        else:
+            win.show().focus()
+        end
+    end)
+
+    win.bind("takeSnapshot", async fn():
+        let outDir = path.join("examples", "_snapshots")
+        let pngPath = await win.screenshot(path.join(outDir, "telemetry.png"))
+        await win.printToPdf(path.join(outDir, "telemetry.pdf"), { "printBackgrounds": True })
+        win.emit("snapshotDone", pngPath)
+        webview.notify("Zera Monitor", "Snapshot exported cleanly!")
+        return pngPath
+    end)
+
+    await win.ready()
+
+    while !win.isClosed():
+        if liveFeed:
+            let st = win.info()
+            win.emit("metrics", {
+                "ts": datetime.nowMs(),
+                "memBytes": lang.memBytes(),
+                "width": st["width"],
+                "height": st["height"],
+                "zoom": win.zoom()
+            })
+        end
+        await asyncio.sleep(500)
+    end
+
+    menu.destroy()
+    tray.destroy()
+end
+
+asyncio.run(main())

@@ -1,0 +1,49 @@
+# Real-world Example 03: Resilient Parallel Asset Downloader & JSON Manifest Writer.
+
+import curl
+import asyncio
+import dir
+import fs
+import json
+import path
+
+async fn downloadAsset(asset, outDir):
+    let dest = path.join(outDir, asset["name"])
+    let res = await curl.download(asset["url"], dest, {
+        "retries": 2,
+        "retryDelayMs": 200,
+        "timeoutMs": 10000,
+        "maxBytes": 1048576
+    })
+    res.raiseForStatus()
+    return {
+        "name": asset["name"],
+        "path": dest,
+        "status": res.status,
+        "bytes": fs.size(dest),
+        "elapsedMs": res.elapsedMs
+    }
+end
+
+async fn main():
+    let outDir = path.join("examples", "_downloads")
+    dir.create(outDir, True)
+
+    let assets = [
+        { "name": "uuid.json",       "url": "https://httpbin.org/uuid" },
+        { "name": "user_agent.json", "url": "https://httpbin.org/user-agent" },
+        { "name": "sample.json",     "url": "https://httpbin.org/json" }
+    ]
+
+    let tasks = assets.map(fn(a) => downloadAsset(a, outDir))
+    let report = await asyncio.gather(tasks)
+
+    let manifestPath = path.join(outDir, "manifest.json")
+    fs.write(manifestPath, json.encode({ "count": report.len(), "files": report }))
+    print("Downloaded ${report.len()} assets -> manifest: ${manifestPath}")
+
+    # Clean up sample output after verification
+    dir.remove(outDir, True)
+end
+
+asyncio.run(main())

@@ -1,0 +1,78 @@
+# webview/lib/utils.zera - Shared map, path, FS, and invocation helpers.
+
+import "../_webview" as _wv
+import dir
+import fs
+import json
+import path
+import "./errors" as errors
+
+# Register stdlib JSON encoder with native C++ runtime once on package load.
+_wv.setRuntimeHelpers(json.encode, "")
+
+fn mergeMaps(...maps):
+    let out = {}
+    for m in maps:
+        if m != Null and isMap(m):
+            for k in m.keys():
+                out[k] = m[k]
+            end
+        end
+    end
+    return out
+end
+
+fn copyAllowedKeys(options, allowedKeys, overrides = Null):
+    let out = {}
+    if options != Null and isMap(options):
+        for k in allowedKeys:
+            if options.has(k):
+                out[k] = options[k]
+            end
+        end
+    end
+    return overrides != Null ? mergeMaps(out, overrides) else out
+end
+
+fn requireExistingFile(filePath, context = "webview"):
+    if !isString(filePath) or filePath.trim().len() == 0:
+        throw new ValueError("${context} expects a non-empty file path.")
+    end
+    let resolved = path.resolve(filePath)
+    if !fs.exists(resolved) or !fs.isFile(resolved):
+        throw new errors.WebViewError("${context}: file not found '${resolved}'.")
+    end
+    return resolved
+end
+
+fn requireExistingDir(dirPath, context = "webview"):
+    if !isString(dirPath) or dirPath.trim().len() == 0:
+        throw new ValueError("${context} expects a non-empty directory path.")
+    end
+    let resolved = path.resolve(dirPath)
+    if !dir.exists(resolved):
+        throw new errors.WebViewError("${context}: directory not found '${resolved}'.")
+    end
+    return resolved
+end
+
+fn applyArgs(handler, args):
+    let n = args.len()
+    if n == 0:  return handler() end
+    if n == 1:  return handler(args[0]) end
+    if n == 2:  return handler(args[0], args[1]) end
+    if n == 3:  return handler(args[0], args[1], args[2]) end
+    if n == 4:  return handler(args[0], args[1], args[2], args[3]) end
+    if n == 5:  return handler(args[0], args[1], args[2], args[3], args[4]) end
+    if n == 6:  return handler(args[0], args[1], args[2], args[3], args[4], args[5]) end
+    if n == 7:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6]) end
+    if n == 8:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]) end
+    if n == 9:  return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]) end
+    if n == 10: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9]) end
+    if n == 11: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10]) end
+    if n == 12: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11]) end
+    if n == 13: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12]) end
+    if n == 14: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13]) end
+    if n == 15: return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13], args[14]) end
+    return handler(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13], args[14], args[15])
+end

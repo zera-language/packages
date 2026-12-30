@@ -1,21 +1,11 @@
 #define _CRT_SECURE_NO_WARNINGS
+#include "curl_internal.h"
+
 #include <zera.h>
 #include <curl/curl.h>
 
-#include <ctype.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-typedef struct {
-    char*  data;
-    size_t len;
-    size_t cap;
-    size_t maxBytes;
-    bool   overflow;
-} CurlBuf;
 
 typedef struct CurlTask {
     CURL*               easy;
@@ -27,7 +17,6 @@ typedef struct CurlTask {
     CurlBuf             respHeaders;
     int                 futurePin;
     char                errBuf[CURL_ERROR_SIZE];
-    bool                aborted;
     struct CurlTask*    next;
 } CurlTask;
 
@@ -36,7 +25,6 @@ static CURLM*    g_multi = NULL;
 static CurlTask* g_tasks = NULL;
 static int       g_loopHookId = -1;
 static bool      g_curlInited = false;
-static int       g_mapKeysHelperPin = -1;
 static int       g_wrapResponsePin = -1;
 
 static void curl_ensureGlobalInit(void) {
@@ -47,25 +35,6 @@ static void curl_ensureGlobalInit(void) {
     if (g_multi == NULL) {
         g_multi = curl_multi_init();
     }
-}
-
-static bool buf_append(CurlBuf* b, const char* ptr, size_t n) {
-    if (b->maxBytes > 0 && b->len + n > b->maxBytes) {
-        b->overflow = true;
-        return false;
-    }
-    if (b->len + n + 1 > b->cap) {
-        size_t newCap = b->cap == 0 ? 4096 : b->cap * 2;
-        while (newCap < b->len + n + 1) newCap *= 2;
-        char* nb = (char*)realloc(b->data, newCap);
-        if (!nb) return false;
-        b->data = nb;
-        b->cap = newCap;
-    }
-    if (n > 0) memcpy(b->data + b->len, ptr, n);
-    b->len += n;
-    b->data[b->len] = '\0';
-    return true;
 }
 
 static size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -81,20 +50,14 @@ static size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata
         t->respBody.len += written;
         return written;
     }
-    if (!buf_append(&t->respBody, ptr, total)) {
-        return 0;
-    }
-    return total;
+    return curl_buf_append(&t->respBody, ptr, total) ? total : 0;
 }
 
 static size_t write_header_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     CurlTask* t = (CurlTask*)userdata;
     size_t total = size * nmemb;
     if (total == 0) return 0;
-    if (!buf_append(&t->respHeaders, ptr, total)) {
-        return 0;
-    }
-    return total;
+    return curl_buf_append(&t->respHeaders, ptr, total) ? total : 0;
 }
 
 static zeraValue parse_headers_map(zeraVM* vm, const char* raw, size_t len) {
@@ -112,38 +75,28 @@ static zeraValue parse_headers_map(zeraVM* vm, const char* raw, size_t len) {
         size_t lineEnd = i;
         while (i < len && (raw[i] == '\r' || raw[i] == '\n')) i++;
 
-        // Skip empty lines and HTTP status lines ("HTTP/...").
-        if (lineEnd == lineStart) continue;
-        if (lineEnd - lineStart >= 5 && strncmp(raw + lineStart, "HTTP/", 5) == 0) {
-            // Reset headers on redirect so final response headers win.
+        const char* kptr = NULL;
+        const char* vptr = NULL;
+        size_t klen = 0, vlen = 0;
+        CurlHeaderLineKind kind = curl_classify_header_line(
+            raw + lineStart, lineEnd - lineStart, &kptr, &klen, &vptr, &vlen);
+        if (kind == CURL_HDR_STATUS_RESET) {
             zera_mapClearVal(map);
             continue;
         }
-        const char* colon = (const char*)memchr(raw + lineStart, ':', lineEnd - lineStart);
-        if (!colon) continue;
-
-        size_t klen = (size_t)(colon - (raw + lineStart));
-        while (klen > 0 && (raw[lineStart + klen - 1] == ' ' || raw[lineStart + klen - 1] == '\t')) {
-            klen--;
-        }
-        if (klen == 0) continue;
+        if (kind != CURL_HDR_FIELD) continue;
 
         char* lowerKey = (char*)malloc(klen + 1);
         if (!lowerKey) continue;
         for (size_t j = 0; j < klen; j++) {
-            lowerKey[j] = (char)tolower((unsigned char)raw[lineStart + j]);
+            lowerKey[j] = (char)tolower((unsigned char)kptr[j]);
         }
         lowerKey[klen] = '\0';
-
-        size_t vstart = (size_t)(colon - raw) + 1;
-        while (vstart < lineEnd && (raw[vstart] == ' ' || raw[vstart] == '\t')) vstart++;
-        size_t vend = lineEnd;
-        while (vend > vstart && (raw[vend - 1] == ' ' || raw[vend - 1] == '\t')) vend--;
 
         zeraValue kv = zera_valString(vm, lowerKey, (int)klen);
         free(lowerKey);
         zera_push(vm, kv);
-        zeraValue vv = zera_valString(vm, raw + vstart, (int)(vend - vstart));
+        zeraValue vv = zera_valString(vm, vptr, (int)vlen);
         zera_push(vm, vv);
         zera_mapSetVal(vm, map, kv, vv);
         zera_pop(vm);
@@ -195,7 +148,6 @@ static zeraValue build_response_value(zeraVM* vm, CurlTask* t) {
     zera_mapSetStr(vm, map, "body", bodyVal);
     zera_pop(vm);
 
-    // Optional Zera Response class wrapper registered at module init.
     if (g_wrapResponsePin >= 0) {
         zeraValue wrapFn = zera_getPinnedValue(vm, g_wrapResponsePin);
         if (zera_isCallable(wrapFn)) {
@@ -227,8 +179,8 @@ static void free_task_resources(CurlTask* t) {
         t->easy = NULL;
     }
     free(t->postBody);
-    free(t->respBody.data);
-    free(t->respHeaders.data);
+    curl_buf_free(&t->respBody);
+    curl_buf_free(&t->respHeaders);
     if (g_vm && t->futurePin >= 0) {
         zera_unpinValue(g_vm, t->futurePin);
         t->futurePin = -1;
@@ -308,9 +260,7 @@ static void curl_tick_fn(zeraVM* vm, void* userData, int maxWaitMs, bool* outDid
                         break;
                     }
                 }
-                if (match) {
-                    complete_multi_task(match, res);
-                }
+                if (match) complete_multi_task(match, res);
             }
         }
     }
@@ -339,10 +289,6 @@ static void curl_cleanup_fn(void* userData) {
     if (g_multi) {
         curl_multi_cleanup(g_multi);
         g_multi = NULL;
-    }
-    if (g_vm && g_mapKeysHelperPin >= 0) {
-        zera_unpinValue(g_vm, g_mapKeysHelperPin);
-        g_mapKeysHelperPin = -1;
     }
     if (g_vm && g_wrapResponsePin >= 0) {
         zera_unpinValue(g_vm, g_wrapResponsePin);
@@ -387,7 +333,6 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
     t->futurePin = -1;
     t->respBody.maxBytes = (size_t)map_int_or(opts, "maxBytes", 64 * 1024 * 1024);
 
-    // Optional file destination for streaming downloads.
     zeraValue saveVal = ZERA_NULL_VAL;
     if (zera_isMap(opts) && zera_mapGetStr(opts, "saveTo", &saveVal) && zera_isString(saveVal)) {
         const char* p = zera_asCString(saveVal);
@@ -418,7 +363,6 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
     curl_easy_setopt(easy, CURLOPT_USERAGENT, "Zera-curl/1.0");
     curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "");
 
-    // Secure TLS defaults; opt-out only via `insecure: True`.
     bool insecure = map_bool_or(opts, "insecure", false);
     curl_easy_setopt(easy, CURLOPT_SSL_VERIFYPEER, insecure ? 0L : 1L);
     curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, insecure ? 0L : 2L);
@@ -432,7 +376,6 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
     int64_t connMs = map_int_or(opts, "connectTimeoutMs", 10000);
     if (connMs > 0) curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, (long)connMs);
 
-    // HTTP method setup
     if (strcmp(method, "GET") == 0) {
         curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
     } else if (strcmp(method, "HEAD") == 0) {
@@ -443,7 +386,6 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
         curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, method);
     }
 
-    // Headers passed via normalized `[ [key, val], ... ]` OR array `"Key: Value"` via `_headersList`.
     zeraValue hList = ZERA_NULL_VAL;
     if (zera_isMap(opts) && zera_mapGetStr(opts, "_headerLines", &hList) && zera_isArray(hList)) {
         int n = zera_arrayLength(hList);
@@ -451,14 +393,11 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
             zeraValue item = zera_arrayGet(hList, i);
             if (zera_isString(item)) {
                 const char* line = zera_asCString(item);
-                if (line && *line) {
-                    t->headersList = curl_slist_append(t->headersList, line);
-                }
+                if (line && *line) t->headersList = curl_slist_append(t->headersList, line);
             }
         }
     }
 
-    // Body string (`body` already JSON-encoded in Zera when `json` was passed).
     zeraValue bodyVal = ZERA_NULL_VAL;
     if (zera_isMap(opts) && zera_mapGetStr(opts, "body", &bodyVal) && zera_isString(bodyVal)) {
         const char* b = zera_asCString(bodyVal);
@@ -478,9 +417,7 @@ static bool prepare_curl_task(zeraVM* vm, const char* method, const char* url,
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, 0L);
     }
 
-    if (t->headersList) {
-        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, t->headersList);
-    }
+    if (t->headersList) curl_easy_setopt(easy, CURLOPT_HTTPHEADER, t->headersList);
 
     zeraValue proxyVal = ZERA_NULL_VAL;
     if (zera_isMap(opts) && zera_mapGetStr(opts, "proxy", &proxyVal) && zera_isString(proxyVal)) {

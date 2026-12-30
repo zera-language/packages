@@ -1,0 +1,148 @@
+# Real-world Example 01: QuickNotes — Persistent Desktop Note App with Glass Chrome & Export.
+
+import webview
+import asyncio
+import datetime
+import dir
+import fs
+import json
+import path
+
+let dataDir = path.resolve(path.join("examples", "_notes_data"))
+let notesFile = path.join(dataDir, "notes.json")
+
+fn loadNotes():
+    if fs.exists(notesFile):
+        try:
+            let decoded = json.decode(fs.read(notesFile))
+            if isArray(decoded): return decoded end
+        catch err:
+            return []
+        end
+    end
+    return [
+        { "id": 1, "title": "Welcome to Zera QuickNotes", "body": "Notes persist automatically to JSON on disk.", "updated": "just now" }
+    ]
+end
+
+fn saveNotes(notes):
+    dir.create(dataDir, True)
+    fs.write(notesFile, json.encode(notes))
+    return notes.len()
+end
+
+async fn main():
+    let win = new webview.Window({
+        "title": "Zera QuickNotes",
+        "width": 860,
+        "height": 580,
+        "minWidth": 620,
+        "minHeight": 420,
+        "darkMode": True,
+        "sandbox": True,
+        "safeErrors": False,
+        "css": "body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #e6edf3; display: grid; grid-template-columns: 240px 1fr; height: 100vh; } aside { background: #161b22; border-right: 1px solid #30363d; padding: 14px; display: flex; flex-direction: column; gap: 10px; } main { padding: 18px; display: flex; flex-direction: column; gap: 12px; } input, textarea { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 10px; font-family: inherit; } textarea { flex: 1; resize: none; font-size: 14px; line-height: 1.5; } button { background: #238636; color: #fff; border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-weight: 600; } button.sec { background: #21262d; border: 1px solid #30363d; } .item { padding: 8px 10px; border-radius: 6px; cursor: pointer; background: #0d1117; border: 1px solid transparent; } .item.active { border-color: #58a6ff; } .bar { display: flex; gap: 8px; align-items: center; }",
+        "html": `<!DOCTYPE html>
+<html>
+<body>
+  <aside>
+    <div class="bar">
+      <strong style="flex:1">Notes</strong>
+      <button onclick="addNote()">+ New</button>
+    </div>
+    <div id="list" style="display:flex;flex-direction:column;gap:6px;overflow:auto;"></div>
+    <button class="sec" onclick="togglePin()">Toggle Pin On Top</button>
+    <button class="sec" onclick="exportMd()">Export Markdown</button>
+  </aside>
+  <main>
+    <input id="title" placeholder="Note title..." oninput="dirty()" />
+    <textarea id="body" placeholder="Write markdown or code snippets..." oninput="dirty()"></textarea>
+    <div class="bar">
+      <span id="status" style="color:#8b949e;font-size:12px;flex:1">Ready</span>
+      <button onclick="saveAll()">Save Now</button>
+    </div>
+  </main>
+  <script>
+    let notes = [];
+    let currentIdx = 0;
+    let pinned = false;
+    function render() {
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      notes.forEach((n, idx) => {
+        const div = document.createElement('div');
+        div.className = 'item' + (idx === currentIdx ? ' active' : '');
+        div.textContent = n.title || 'Untitled';
+        div.onclick = () => selectNote(idx);
+        list.appendChild(div);
+      });
+      const cur = notes[currentIdx];
+      document.getElementById('title').value = cur ? cur.title : '';
+      document.getElementById('body').value = cur ? cur.body : '';
+    }
+    function selectNote(idx) {
+      currentIdx = idx;
+      render();
+    }
+    function dirty() {
+      if (!notes[currentIdx]) return;
+      notes[currentIdx].title = document.getElementById('title').value;
+      notes[currentIdx].body = document.getElementById('body').value;
+      document.getElementById('status').textContent = 'Unsaved edits...';
+    }
+    function addNote() {
+      notes.unshift({ id: Date.now(), title: 'New Note', body: '', updated: 'now' });
+      currentIdx = 0;
+      render();
+    }
+    async function saveAll() {
+      const count = await window.saveNotes(notes);
+      document.getElementById('status').textContent = 'Saved ' + count + ' notes to JSON.';
+    }
+    async function togglePin() {
+      pinned = await window.toggleAlwaysOnTop();
+      document.getElementById('status').textContent = pinned ? 'Pinned always-on-top' : 'Unpinned';
+    }
+    async function exportMd() {
+      const cur = notes[currentIdx];
+      if (!cur) return;
+      const saved = await window.exportNote(cur.title || 'note', cur.body || '');
+      if (saved) document.getElementById('status').textContent = 'Exported: ' + saved;
+    }
+    window.addEventListener('DOMContentLoaded', async () => {
+      notes = await window.getNotes();
+      render();
+    });
+  </script>
+</body>
+</html>`
+    })
+
+    let pinned = False
+    win.expose({
+        "getNotes": fn() => loadNotes(),
+        "saveNotes": fn(items) => saveNotes(items),
+        "toggleAlwaysOnTop": fn():
+            pinned = !pinned
+            win.setAlwaysOnTop(pinned)
+            return pinned
+        end,
+        "exportNote": fn(title, body):
+            let outPath = webview.saveFile({
+                "window": win,
+                "title": "Export Markdown Note",
+                "defaultName": title + ".md",
+                "filters": [{ "name": "Markdown", "extensions": ["md", "txt"] }]
+            })
+            if outPath != Null and outPath != "":
+                fs.write(outPath, "# " + title + "\n\n" + body + "\n")
+                return outPath
+            end
+            return ""
+        end
+    })
+
+    await win.runAsync()
+end
+
+asyncio.run(main())

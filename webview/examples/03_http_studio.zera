@@ -1,0 +1,112 @@
+# Real-world Example 03: Desktop HTTP Studio combining WebView2 UI + curl.Session + asyncio.
+
+import webview
+import curl
+import asyncio
+import fs
+import json
+
+async fn main():
+    let session = new curl.Session({
+        "timeoutMs": 12000,
+        "retries": 1,
+        "headers": { "User-Agent": "Zera-HTTP-Studio/1.0" }
+    })
+
+    let win = new webview.Window({
+        "title": "Zera HTTP Studio",
+        "width": 1000,
+        "height": 700,
+        "darkMode": True,
+        "blockExternal": True
+    })
+
+    win.bind("sendRequest", async fn(method, url, bodyText):
+        try:
+            let opts = {}
+            if bodyText != Null and bodyText.trim() != "" and (method == "POST" or method == "PUT" or method == "PATCH"):
+                opts["body"] = bodyText
+                opts["headers"] = { "Content-Type": "application/json" }
+            end
+            let res = await session.request(method, url, opts)
+            return {
+                "ok": True,
+                "status": res.status,
+                "category": res.category(),
+                "elapsedMs": res.elapsedMs,
+                "bytes": res.bytes,
+                "headers": res.headers,
+                "body": res.body
+            }
+        catch err:
+            return { "ok": False, "error": err.message }
+        end
+    end)
+
+    win.bind("exportResponse", fn(content):
+        let dest = webview.saveFile({
+            "window": win,
+            "title": "Save Response Body",
+            "defaultName": "response.json",
+            "filters": [{ "name": "JSON / Text", "extensions": ["json", "txt"] }]
+        })
+        if dest != Null and dest != "":
+            fs.write(dest, content)
+            return dest
+        end
+        return ""
+    end)
+
+    win.setHtml(`<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #0b1020; color: #e2e8f0; padding: 18px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; }
+    select, input, textarea { background: #131b33; color: #e2e8f0; border: 1px solid #2b3863; border-radius: 8px; padding: 9px 12px; font-family: Consolas, monospace; }
+    input { flex: 1; }
+    button { background: #3b82f6; color: white; border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; cursor: pointer; }
+    pre { background: #070a14; border: 1px solid #1e294a; border-radius: 10px; padding: 14px; min-height: 280px; max-height: 440px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <select id="method">
+      <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>HEAD</option>
+    </select>
+    <input id="url" value="https://httpbin.org/get?studio=zera" />
+    <button onclick="send()">Send</button>
+    <button style="background:#1e293b" onclick="saveOut()">Export</button>
+  </div>
+  <textarea id="reqBody" rows="4" style="width:100%;box-sizing:border-box;margin-bottom:10px" placeholder='{"hello": "zera"}'></textarea>
+  <div id="meta" style="margin-bottom:8px;color:#93c5fd;font-size:13px">Ready</div>
+  <pre id="resp"></pre>
+  <script>
+    let lastBody = '';
+    async function send() {
+      const m = document.getElementById('method').value;
+      const u = document.getElementById('url').value;
+      const b = document.getElementById('reqBody').value;
+      document.getElementById('meta').textContent = 'Sending ' + m + '...';
+      const res = await window.sendRequest(m, u, b);
+      if (!res.ok) {
+        document.getElementById('meta').textContent = 'Error';
+        document.getElementById('resp').textContent = res.error;
+        return;
+      }
+      document.getElementById('meta').textContent = res.status + ' (' + res.category + ') • ' + res.elapsedMs.toFixed(1) + ' ms • ' + res.bytes + ' B';
+      lastBody = res.body;
+      document.getElementById('resp').textContent = res.body;
+    }
+    async function saveOut() {
+      const p = await window.exportResponse(lastBody);
+      if (p) document.getElementById('meta').textContent = 'Saved to ' + p;
+    }
+  </script>
+</body>
+</html>`)
+
+    await win.runAsync()
+end
+
+asyncio.run(main())

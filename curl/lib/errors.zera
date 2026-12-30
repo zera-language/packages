@@ -1,0 +1,30 @@
+# curl/lib/errors.zera - Typed exception hierarchy and protocol constants.
+
+const DEFAULT_TIMEOUT_MS         = 30000
+const DEFAULT_CONNECT_TIMEOUT_MS = 10000
+const DEFAULT_MAX_REDIRECTS      = 10
+const DEFAULT_MAX_BYTES          = 67108864
+
+class RequestError of ValueError:
+    init(message, field = Null):
+        super.init(message)
+        self.field = field
+    end
+end
+
+class HttpError of RuntimeError:
+    init(status, url, response = Null):
+        super.init("HTTP ${status} for ${url}")
+        self.status   = status
+        self.url      = url
+        self.response = response
+    end
+
+    isClientError():
+        return self.status >= 400 and self.status < 500
+    end
+
+    isServerError():
+        return self.status >= 500
+    end
+end

@@ -1,0 +1,24 @@
+# webview/lib/errors.zera - Typed exception hierarchy and defaults for Zera WebView.
+
+const DEFAULT_WIDTH  = 960
+const DEFAULT_HEIGHT = 640
+const MIN_ZOOM       = 0.25
+const MAX_ZOOM       = 5.0
+
+class WebViewError of RuntimeError:
+    init(message):
+        super.init(message)
+    end
+end
+
+class WindowClosedError of WebViewError:
+    init(action = "operate on window"):
+        super.init("Cannot ${action}: window has been closed.")
+    end
+end
+
+class SecurityError of ValueError:
+    init(message):
+        super.init(message)
+    end
+end

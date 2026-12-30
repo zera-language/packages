@@ -1,0 +1,160 @@
+# webview/lib/os_ui.zera - Native OS Menus (with declarative Menu.fromSpec), Tray, & Dialogs.
+
+import "../_webview" as _wv
+import "./utils" as utils
+
+const DIALOG_KEYS = [
+    "title", "message", "type", "buttons",
+    "defaultName", "defaultDir", "filters", "initial"
+]
+
+fn _normalizeDialogOpts(options):
+    if options == Null:
+        return {}
+    end
+    let overrides = Null
+    if options.has("window") and options["window"] != Null:
+        overrides = { "window": options["window"]._handle }
+    end
+    return utils.copyAllowedKeys(options, DIALOG_KEYS, overrides)
+end
+
+class Menu:
+    private _id, _submenus
+    public _handle
+
+    init():
+        let info = _wv.menuCreate()
+        self._id = info["id"]
+        self._handle = info["handle"]
+        self._submenus = []
+    end
+
+    addItem(label, handler):
+        return _wv.menuAddItem(self._handle, label, handler)
+    end
+
+    addCheckItem(label, checked, handler):
+        return _wv.menuAddCheckItem(self._handle, label, checked, handler)
+    end
+
+    setChecked(itemId, checked):
+        _wv.menuSetChecked(self._handle, itemId, checked)
+        return self
+    end
+
+    addSeparator():
+        _wv.menuAddSeparator(self._handle)
+        return self
+    end
+
+    addSubmenu(label, submenu = Null):
+        let child = submenu != Null ? submenu else new Menu()
+        self._submenus.append(child)
+        _wv.menuAddSubmenu(self._handle, label, child._handle)
+        return child
+    end
+
+    popup(window = Null):
+        _wv.menuPopup(self._handle, window != Null ? window._handle else Null)
+        return self
+    end
+
+    destroy():
+        _wv.menuDestroy(self._handle)
+        self._submenus = []
+    end
+end
+
+fn buildMenu(items):
+    let menu = new Menu()
+    for spec in items:
+        let kind = spec.has("type") ? spec["type"] else "item"
+        match kind:
+            case "separator":
+                menu.addSeparator()
+            case "check":
+                let chk = spec.has("checked") ? spec["checked"] else False
+                menu.addCheckItem(spec["label"], chk, spec["onClick"])
+            case "submenu":
+                let sub = buildMenu(spec["items"])
+                menu.addSubmenu(spec["label"], sub)
+            default:
+                menu.addItem(spec["label"], spec["onClick"])
+        end
+    end
+    return menu
+end
+
+class Tray:
+    private _id, _handle, _menu
+
+    init(options = {}):
+        let opts = options != Null ? options else {}
+        if opts.has("icon") and opts["icon"] != Null and opts["icon"] != "":
+            opts = utils.mergeMaps(opts, { "icon": utils.requireExistingFile(opts["icon"], "Tray(icon)") })
+        end
+        let info = _wv.trayCreate(opts)
+        self._id = info["id"]
+        self._handle = info["handle"]
+        self._menu = Null
+    end
+
+    setIcon(filePath):
+        let resolved = utils.requireExistingFile(filePath, "tray.setIcon()")
+        _wv.traySetIcon(self._handle, resolved)
+        return self
+    end
+
+    setTooltip(text):
+        _wv.traySetTooltip(self._handle, text)
+        return self
+    end
+
+    setMenu(menu):
+        self._menu = menu
+        _wv.traySetMenu(self._handle, menu != Null ? menu._handle else Null)
+        return self
+    end
+
+    onClick(handler):
+        _wv.trayOnClick(self._handle, handler)
+        return self
+    end
+
+    notify(title, message):
+        _wv.trayNotify(self._handle, title, message)
+        return self
+    end
+
+    destroy():
+        _wv.trayDestroy(self._handle)
+        self._menu = Null
+    end
+end
+
+fn alert(title, message, window = Null):
+    if window == Null:
+        _wv.alert(title, message)
+    else:
+        _wv.alert(title, message, { "window": window._handle })
+    end
+end
+
+fn confirm(title, message, window = Null):
+    if window == Null:
+        return _wv.confirm(title, message)
+    end
+    return _wv.confirm(title, message, { "window": window._handle })
+end
+
+fn messageBox(options = {}): return _wv.messageBox(_normalizeDialogOpts(options)) end
+fn openFile(options = {}):   return _wv.openFile(_normalizeDialogOpts(options)) end
+fn openFiles(options = {}):  return _wv.openFiles(_normalizeDialogOpts(options)) end
+fn saveFile(options = {}):   return _wv.saveFile(_normalizeDialogOpts(options)) end
+fn pickFolder(options = {}): return _wv.pickFolder(_normalizeDialogOpts(options)) end
+fn pickColor(options = {}):  return _wv.pickColor(_normalizeDialogOpts(options)) end
+
+fn notify(title, body):              return _wv.notify(title, body) end
+fn requestSingleInstance(appId):     return _wv.requestSingleInstance(appId) end
+fn focusWindow(title):               return _wv.focusWindow(title) end

@@ -1,0 +1,265 @@
+# webview/lib/window.zera - Desktop Window chrome, lifecycle, dev watcher, & registry.
+
+import "../_webview" as _wv
+import json
+from "./surface" import WebSurface
+import "./utils" as utils
+
+let _windowRegistry = {}
+
+fn activeWindows():
+    let out = []
+    for wid in _wv.appWindowIds():
+        if _windowRegistry.has(wid):
+            out.append(_windowRegistry[wid])
+        end
+    end
+    return out
+end
+
+fn getWindow(id):
+    if _windowRegistry.has(id):
+        let w = _windowRegistry[id]
+        if !w.isClosed():
+            return w
+        end
+        _windowRegistry.pop(id)
+    end
+    return Null
+end
+
+class Window of WebSurface:
+    init(options = {}):
+        let opts = options != Null ? options else {}
+        let safeErr = opts.has("safeErrors")
+            ? opts["safeErrors"]
+            else (opts.has("sandbox") ? opts["sandbox"] else False)
+
+        let info = _wv.winCreate(opts)
+        super.init(info["id"], info["handle"], safeErr)
+
+        let me = self
+        _wv.winSetAsyncBindHelper(self._handle, fn(seq, task) => me._awaitBound(seq, task))
+        _wv.winBindInternal(self._handle, "__zeraEmit", fn(event, data = Null):
+            me._dispatchEvent(event, data)
+            return Null
+        end)
+        _wv.winBindInternal(self._handle, "__zeraStartDrag", fn():
+            if !_wv.winIsClosed(me._handle):
+                _wv.winStartDrag(me._handle)
+            end
+            return Null
+        end)
+
+        _windowRegistry[self._id] = self
+        self._applyInitOptions(opts)
+    end
+
+    private _applyInitOptions(opts):
+        if opts.has("bind") and opts["bind"] != Null:
+            self.expose(opts["bind"])
+        end
+        if opts.has("serve") and opts["serve"] != Null:
+            let srv = opts["serve"]
+            let host = srv.has("host") ? srv["host"] else "app.local"
+            let folder = srv.has("dir") ? srv["dir"] else (srv.has("folder") ? srv["folder"] else ".")
+            self.serveFolder(host, folder)
+        end
+        if opts.has("css") and opts["css"] != Null:
+            let cssJson = json.encode("${opts["css"]}")
+            self.initScript("window.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.setAttribute('data-zera-injected', '1'); s.textContent = " + cssJson + "; (document.head || document.documentElement).appendChild(s); });")
+        end
+        if opts.has("html") and opts["html"] != Null:
+            self.setHtml(opts["html"])
+        elif opts.has("file") and opts["file"] != Null:
+            self.loadFile(opts["file"])
+        elif opts.has("url") and opts["url"] != Null:
+            self.navigate(opts["url"])
+        end
+    end
+
+    # ---------- Lifecycle ----------
+
+    id():         return self._id end
+    ready():      return _wv.winReadyFuture(self._handle) end
+
+    show():
+        _wv.winShow(self._handle)
+        return self
+    end
+
+    hide():
+        _wv.winHide(self._handle)
+        return self
+    end
+
+    focus():
+        _wv.winFocus(self._handle)
+        return self
+    end
+
+    isClosed():   return _wv.winIsClosed(self._handle) end
+    isVisible():  return _wv.winIsVisible(self._handle) end
+    isFocused():  return _wv.winIsFocused(self._handle) end
+    run():        _wv.winRun(self._handle) end
+    runAsync():   return _wv.winRunAsync(self._handle) end
+
+    close():
+        _wv.winClose(self._handle)
+        if _windowRegistry.has(self._id):
+            _windowRegistry.pop(self._id)
+        end
+    end
+
+    # ---------- Geometry, State & Appearance ----------
+
+    info():                      return _wv.winInfo(self._handle) end
+    title():                     return _wv.winGetTitle(self._handle) end
+
+    setTitle(value):
+        _wv.winSetTitle(self._handle, value)
+        return self
+    end
+
+    size():                      return _wv.winGetSize(self._handle) end
+
+    setSize(w, h):
+        _wv.winSetSize(self._handle, w, h)
+        return self
+    end
+
+    minSize(w, h):
+        _wv.winSetMinSize(self._handle, w, h)
+        return self
+    end
+
+    setMinSize(w, h):
+        _wv.winSetMinSize(self._handle, w, h)
+        return self
+    end
+
+    maxSize(w, h):
+        _wv.winSetMaxSize(self._handle, w, h)
+        return self
+    end
+
+    setMaxSize(w, h):
+        _wv.winSetMaxSize(self._handle, w, h)
+        return self
+    end
+
+    position():                  return _wv.winGetPosition(self._handle) end
+
+    setPosition(x, y):
+        _wv.winSetPosition(self._handle, x, y)
+        return self
+    end
+
+    center():
+        _wv.winCenter(self._handle)
+        return self
+    end
+
+    setResizable(enabled):
+        _wv.winSetResizable(self._handle, enabled)
+        return self
+    end
+
+    minimize():
+        _wv.winMinimize(self._handle)
+        return self
+    end
+
+    maximize():
+        _wv.winMaximize(self._handle)
+        return self
+    end
+
+    restore():
+        _wv.winRestore(self._handle)
+        return self
+    end
+
+    isMinimized():               return _wv.winIsMinimized(self._handle) end
+    isMaximized():               return _wv.winIsMaximized(self._handle) end
+
+    setFullscreen(enabled):
+        _wv.winSetFullscreen(self._handle, enabled)
+        return self
+    end
+
+    isFullscreen():              return _wv.winIsFullscreen(self._handle) end
+
+    setAlwaysOnTop(enabled):
+        _wv.winSetAlwaysOnTop(self._handle, enabled)
+        return self
+    end
+
+    isAlwaysOnTop():             return _wv.winIsAlwaysOnTop(self._handle) end
+
+    flash(active = True):
+        _wv.winFlash(self._handle, active)
+        return self
+    end
+
+    startDrag():
+        _wv.winStartDrag(self._handle)
+        return self
+    end
+
+    screen():                    return _wv.winScreen(self._handle) end
+
+    setDarkMode(enabled):
+        _wv.winSetDarkMode(self._handle, enabled)
+        return self
+    end
+
+    setOpacity(alpha):
+        _wv.winSetOpacity(self._handle, alpha)
+        return self
+    end
+
+    setBackground(r, g, b, a = 255):
+        _wv.winSetBackground(self._handle, r, g, b, a)
+        return self
+    end
+
+    setIcon(filePath):
+        let resolved = utils.requireExistingFile(filePath, "setIcon()")
+        _wv.winSetIcon(self._handle, resolved)
+        return self
+    end
+
+    # ---------- Dev Watcher & Window-Owned Dialogs ----------
+
+    watchFolder(folder, callback = Null):
+        let resolved = utils.requireExistingDir(folder, "watchFolder()")
+        _wv.winWatchFolder(self._handle, resolved, callback)
+        return self
+    end
+
+    unwatchFolder():
+        _wv.winUnwatchFolder(self._handle)
+        return self
+    end
+
+    alert(message, heading = Null):
+        _wv.alert(heading != Null ? heading else self.title(), message, { "window": self._handle })
+        return self
+    end
+
+    confirm(message, heading = Null):
+        return _wv.confirm(heading != Null ? heading else self.title(), message, { "window": self._handle })
+    end
+
+    # ---------- Window Chrome Events ----------
+
+    onMove(handler):     return self._onEvent("move", handler) end
+    onResize(handler):   return self._onEvent("resize", handler) end
+    onFocus(handler):    return self._onEvent("focus", handler) end
+    onBlur(handler):     return self._onEvent("blur", handler) end
+    onMaximize(handler): return self._onEvent("maximize", handler) end
+    onMinimize(handler): return self._onEvent("minimize", handler) end
+    onRestore(handler):  return self._onEvent("restore", handler) end
+    onClose(handler):    return self._onEvent("close", handler) end
+end

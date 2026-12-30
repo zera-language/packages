@@ -1,0 +1,90 @@
+# curl/lib/client.zera - Core async & sync HTTP API integrated with Zera's asyncio Event Loop.
+
+import "../_curl" as _curl
+import asyncio
+import "./response" as respMod
+import "./utils" as utils
+
+_curl.setHelpers(fn(rawMap) => new respMod.Response(rawMap))
+
+async fn _requestWithRetry(method, url, prep, retries, retryDelayMs):
+    let attempt = 0
+    while True:
+        try:
+            let res = await _curl.requestAsync(prep["method"], prep["url"], prep["opts"])
+            let retryable = (res.status == 429 or res.status >= 500)
+            if attempt < retries and retryable:
+                attempt += 1
+                await asyncio.sleep(retryDelayMs * attempt)
+                continue
+            end
+            return res
+        catch err:
+            if attempt >= retries:
+                throw err
+            end
+            attempt += 1
+            await asyncio.sleep(retryDelayMs * attempt)
+        end
+    end
+end
+
+fn request(method, url, options = {}, defaults = Null):
+    let prep = utils.prepareRequest(method, url, options, defaults)
+    let opts = prep["opts"]
+    let retries = opts.has("retries") ? opts["retries"] else 0
+    if retries > 0:
+        let delay = opts.has("retryDelayMs") ? opts["retryDelayMs"] else 150
+        return _requestWithRetry(method, url, prep, retries, delay)
+    end
+    return _curl.requestAsync(prep["method"], prep["url"], opts)
+end
+
+fn fetchSync(method, url, options = {}, defaults = Null):
+    let prep = utils.prepareRequest(method, url, options, defaults)
+    return _curl.requestSync(prep["method"], prep["url"], prep["opts"])
+end
+
+fn get(url, options = {}):     return request("GET", url, options) end
+fn post(url, options = {}):    return request("POST", url, options) end
+fn put(url, options = {}):     return request("PUT", url, options) end
+fn patch(url, options = {}):   return request("PATCH", url, options) end
+fn delete(url, options = {}):  return request("DELETE", url, options) end
+fn del(url, options = {}):     return request("DELETE", url, options) end
+fn head(url, options = {}):    return request("HEAD", url, options) end
+fn options(url, opts = {}):    return request("OPTIONS", url, opts) end
+
+fn download(url, destPath, opts = {}):
+    let merged = utils.mergeMaps(opts, { "saveTo": destPath })
+    return request("GET", url, merged)
+end
+
+fn _mapSpecToTask(item):
+    if isMap(item):
+        let m = item.has("method") ? item["method"] else "GET"
+        let u = item["url"]
+        let o = item.has("options") ? item["options"] else {}
+        return request(m, u, o)
+    end
+    return item
+end
+
+fn batch(requests):
+    return asyncio.gather(requests.map(_mapSpecToTask))
+end
+
+fn allSettled(requests):
+    return asyncio.allSettled(requests.map(_mapSpecToTask))
+end
+
+fn race(requests):
+    return asyncio.race(requests.map(_mapSpecToTask))
+end
+
+fn withTimeout(taskOrFuture, timeoutMs):
+    return asyncio.withTimeout(taskOrFuture, timeoutMs)
+end
+
+fn version():
+    return _curl.version()
+end

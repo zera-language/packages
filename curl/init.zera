@@ -1,269 +1,36 @@
-import "./_curl" as _curl
-import json
+# curl - High-performance async/sync HTTP client package for Zera powered by libcurl.
 
-class Response:
-    init(data):
-        self.status      = data["status"]
-        self.ok          = data["ok"]
-        self.url         = data["url"]
-        self.headers     = data["headers"]
-        self.body        = data["body"]
-        self.contentType = data["contentType"]
-        self.elapsedMs   = data["elapsedMs"]
-        self.bytes       = data["bytes"]
-    end
+import "./lib/errors"   as errors
+import "./lib/response" as respMod
+import "./lib/utils"    as utils
+import "./lib/client"   as client
+import "./lib/session"  as sessionMod
 
-    text():
-        return self.body
-    end
+const DEFAULT_TIMEOUT_MS         = errors.DEFAULT_TIMEOUT_MS
+const DEFAULT_CONNECT_TIMEOUT_MS = errors.DEFAULT_CONNECT_TIMEOUT_MS
+const DEFAULT_MAX_REDIRECTS      = errors.DEFAULT_MAX_REDIRECTS
+const DEFAULT_MAX_BYTES          = errors.DEFAULT_MAX_BYTES
 
-    json():
-        return json.decode(self.body)
-    end
+let RequestError = errors.RequestError
+let HttpError    = errors.HttpError
+let Response     = respMod.Response
+let BaseClient   = sessionMod.BaseClient
+let Session      = sessionMod.Session
 
-    header(name, fallback = Null):
-        let key = name.lower()
-        if self.headers.has(key):
-            return self.headers[key]
-        end
-        return fallback
-    end
-
-    raiseForStatus():
-        if !self.ok:
-            throw new RuntimeError("HTTP ${self.status} for ${self.url}")
-        end
-        return self
-    end
-end
-
-fn _wrapResponse(rawMap):
-    return new Response(rawMap)
-end
-
-_curl.setHelpers(_wrapResponse)
-
-fn encodeQuery(params):
-    if params == Null:
-        return ""
-    end
-    let parts = []
-    for k in params.keys():
-        let keyEnc = _curl.urlEncode("${k}")
-        let valEnc = _curl.urlEncode("${params[k]}")
-        parts.append("${keyEnc}=${valEnc}")
-    end
-    let out = ""
-    let first = True
-    for p in parts:
-        if !first:
-            out = out + "&"
-        end
-        out = out + p
-        first = False
-    end
-    return out
-end
-
-fn _prepareRequest(url, options):
-    let opts = {}
-    if options != Null:
-        for k in options.keys():
-            opts[k] = options[k]
-        end
-    end
-
-    let finalUrl = url
-    if opts.has("params") and opts["params"] != Null:
-        let qs = encodeQuery(opts["params"])
-        if qs.len() > 0:
-            if finalUrl.contains("?"):
-                finalUrl = finalUrl + "&" + qs
-            else:
-                finalUrl = finalUrl + "?" + qs
-            end
-        end
-    end
-
-    let hdrMap = {}
-    if opts.has("headers") and opts["headers"] != Null:
-        let rawH = opts["headers"]
-        for k in rawH.keys():
-            hdrMap[k] = "${rawH[k]}"
-        end
-    end
-
-    if opts.has("bearer") and opts["bearer"] != Null:
-        hdrMap["Authorization"] = "Bearer " + opts["bearer"]
-    end
-
-    if opts.has("json") and opts["json"] != Null:
-        opts["body"] = json.encode(opts["json"])
-        if !hdrMap.has("Content-Type") and !hdrMap.has("content-type"):
-            hdrMap["Content-Type"] = "application/json"
-        end
-    elif opts.has("form") and opts["form"] != Null:
-        opts["body"] = encodeQuery(opts["form"])
-        if !hdrMap.has("Content-Type") and !hdrMap.has("content-type"):
-            hdrMap["Content-Type"] = "application/x-www-form-urlencoded"
-        end
-    end
-
-    let headerLines = []
-    for k in hdrMap.keys():
-        headerLines.append("${k}: ${hdrMap[k]}")
-    end
-    opts["_headerLines"] = headerLines
-
-    return { "url": finalUrl, "opts": opts }
-end
-
-fn request(method, url, options = {}):
-    let prep = _prepareRequest(url, options)
-    return _curl.requestAsync(method.upper(), prep["url"], prep["opts"])
-end
-
-fn fetchSync(method, url, options = {}):
-    let prep = _prepareRequest(url, options)
-    return _curl.requestSync(method.upper(), prep["url"], prep["opts"])
-end
-
-fn get(url, options = {}):
-    return request("GET", url, options)
-end
-
-fn post(url, options = {}):
-    return request("POST", url, options)
-end
-
-fn put(url, options = {}):
-    return request("PUT", url, options)
-end
-
-fn patch(url, options = {}):
-    return request("PATCH", url, options)
-end
-
-fn del(url, options = {}):
-    return request("DELETE", url, options)
-end
-
-fn delete(url, options = {}):
-    return request("DELETE", url, options)
-end
-
-fn head(url, options = {}):
-    return request("HEAD", url, options)
-end
-
-fn download(url, destPath, options = {}):
-    let opts = {}
-    if options != Null:
-        for k in options.keys():
-            opts[k] = options[k]
-        end
-    end
-    opts["saveTo"] = destPath
-    return request("GET", url, opts)
-end
-
-fn version():
-    return _curl.version()
-end
-
-class Session:
-    init(defaults = {}):
-        if defaults == Null:
-            defaults = {}
-        end
-        self.baseUrl = ""
-        if defaults.has("baseUrl") and defaults["baseUrl"] != Null:
-            self.baseUrl = defaults["baseUrl"]
-        end
-        self.headers = {}
-        if defaults.has("headers") and defaults["headers"] != Null:
-            for k in defaults["headers"].keys():
-                self.headers[k] = defaults["headers"][k]
-            end
-        end
-        self.timeoutMs = 30000
-        if defaults.has("timeoutMs"):
-            self.timeoutMs = defaults["timeoutMs"]
-        end
-        self.insecure = False
-        if defaults.has("insecure"):
-            self.insecure = defaults["insecure"]
-        end
-        self.bearer = Null
-        if defaults.has("bearer"):
-            self.bearer = defaults["bearer"]
-        end
-    end
-
-    _resolveUrl(pathOrUrl):
-        if self.baseUrl.len() == 0:
-            return pathOrUrl
-        end
-        if pathOrUrl.startsWith("http://") or pathOrUrl.startsWith("https://"):
-            return pathOrUrl
-        end
-        if self.baseUrl.endsWith("/") and pathOrUrl.startsWith("/"):
-            return self.baseUrl + pathOrUrl.slice(1, pathOrUrl.len())
-        end
-        if !self.baseUrl.endsWith("/") and !pathOrUrl.startsWith("/"):
-            return self.baseUrl + "/" + pathOrUrl
-        end
-        return self.baseUrl + pathOrUrl
-    end
-
-    _mergeOpts(options):
-        let out = {
-            "timeoutMs": self.timeoutMs,
-            "insecure": self.insecure
-        }
-        if self.bearer != Null:
-            out["bearer"] = self.bearer
-        end
-        let mergedHeaders = {}
-        for k in self.headers.keys():
-            mergedHeaders[k] = self.headers[k]
-        end
-        if options != Null:
-            for k in options.keys():
-                if k == "headers" and options["headers"] != Null:
-                    for hk in options["headers"].keys():
-                        mergedHeaders[hk] = options["headers"][hk]
-                    end
-                else:
-                    out[k] = options[k]
-                end
-            end
-        end
-        out["headers"] = mergedHeaders
-        return out
-    end
-
-    request(method, pathOrUrl, options = {}):
-        return request(method, self._resolveUrl(pathOrUrl), self._mergeOpts(options))
-    end
-
-    get(pathOrUrl, options = {}):
-        return self.request("GET", pathOrUrl, options)
-    end
-
-    post(pathOrUrl, options = {}):
-        return self.request("POST", pathOrUrl, options)
-    end
-
-    put(pathOrUrl, options = {}):
-        return self.request("PUT", pathOrUrl, options)
-    end
-
-    patch(pathOrUrl, options = {}):
-        return self.request("PATCH", pathOrUrl, options)
-    end
-
-    delete(pathOrUrl, options = {}):
-        return self.request("DELETE", pathOrUrl, options)
-    end
-end
+let encodeQuery = utils.encodeQuery
+let request     = client.request
+let fetchSync   = client.fetchSync
+let get         = client.get
+let post        = client.post
+let put         = client.put
+let patch       = client.patch
+let delete      = client.delete
+let del         = client.del
+let head        = client.head
+let options     = client.options
+let download    = client.download
+let batch       = client.batch
+let allSettled  = client.allSettled
+let race        = client.race
+let withTimeout = client.withTimeout
+let version     = client.version

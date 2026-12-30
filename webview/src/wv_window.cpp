@@ -1,4 +1,5 @@
 #include "wv_runtime.h"
+#include "wv_security.h"
 
 #ifdef _WIN32
 #include <commctrl.h>
@@ -122,118 +123,32 @@ static std::string permissionKindToStr(COREWEBVIEW2_PERMISSION_KIND k) {
 
 static constexpr UINT_PTR kSubclassId = 0x5A575601u;
 
-static bool wildcardMatch(const std::string& pattern, const std::string& text) {
-    if (pattern.empty() || pattern == "*") return true;
-    size_t p = 0, t = 0, starP = std::string::npos, starT = 0;
-    while (t < text.size()) {
-        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-            p++;
-            t++;
-        } else if (p < pattern.size() && pattern[p] == '*') {
-            starP = p++;
-            starT = t;
-        } else if (starP != std::string::npos) {
-            p = starP + 1;
-            t = ++starT;
-        } else {
-            return false;
-        }
-    }
-    while (p < pattern.size() && pattern[p] == '*') p++;
-    return p == pattern.size();
-}
+using sec::wildcardMatch;
+using sec::isValidJsIdent;
+using sec::isValidDottedJsPath;
+using sec::isReservedBindName;
+using sec::startsWithInsensitive;
 
-static bool isValidJsIdent(const std::string& s) {
-    if (s.empty() || s.size() > 128) return false;
-    unsigned char c0 = static_cast<unsigned char>(s[0]);
-    if (!((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_')) return false;
-    for (size_t i = 1; i < s.size(); i++) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) {
-            return false;
-        }
+static std::vector<std::string> collectMappedHosts(const WinEntry* e) {
+    std::vector<std::string> hosts;
+    if (!e) return hosts;
+    hosts.reserve(e->folderMappings.size());
+    for (const auto& fm : e->folderMappings) {
+        hosts.push_back(fm.host);
     }
-    return true;
-}
-
-static bool isValidDottedJsPath(const std::string& path) {
-    if (path.empty() || path.size() > 256) return false;
-    size_t start = 0;
-    while (start <= path.size()) {
-        size_t dot = path.find('.', start);
-        std::string seg = (dot == std::string::npos) ? path.substr(start) : path.substr(start, dot - start);
-        if (!isValidJsIdent(seg)) return false;
-        if (seg == "__proto__" || seg == "constructor" || seg == "prototype") return false;
-        if (dot == std::string::npos) break;
-        start = dot + 1;
-    }
-    return true;
-}
-
-static bool isReservedBindName(const std::string& name) {
-    return name == "__zeraEmit" || name == "__zeraStartDrag" || name == "zera";
-}
-
-static bool startsWithInsensitive(const std::string& s, const char* prefix) {
-    size_t plen = std::strlen(prefix);
-    if (s.size() < plen) return false;
-    for (size_t i = 0; i < plen; i++) {
-        if (std::tolower(static_cast<unsigned char>(s[i])) !=
-            std::tolower(static_cast<unsigned char>(prefix[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool matchesAnyPattern(const std::string& url, const std::vector<std::string>& patterns) {
-    for (const auto& pat : patterns) {
-        if (wildcardMatch(pat, url)) return true;
-    }
-    return false;
+    return hosts;
 }
 
 static bool isOriginAllowed(WinEntry* e, const std::string& url) {
-    if (!e || !e->trustedOriginsEnabled) return true;
-    if (e->trustedOrigins.empty()) return false;
-    if (matchesAnyPattern(url, e->trustedOrigins)) return true;
-    // Allow mapped virtual hosts created via `serveFolder` if present.
-    for (const auto& fm : e->folderMappings) {
-        std::string hostPrefix = "https://" + fm.host + "/";
-        std::string hostExact  = "https://" + fm.host;
-        if (url == hostExact || startsWithInsensitive(url, hostPrefix.c_str())) {
-            return true;
-        }
-    }
-    return false;
+    if (!e) return true;
+    return sec::isOriginAllowedUrl(e->trustedOriginsEnabled, e->trustedOrigins,
+                                   collectMappedHosts(e), url);
 }
 
 static bool isNavigationAllowed(WinEntry* e, const std::string& url) {
     if (!e) return false;
-    // Local HTML documents (`setHtml`) use about:blank or data: URLs.
-    if (url.empty() || url == "about:blank" || startsWithInsensitive(url, "data:")) {
-        return true;
-    }
-    if (!e->allowedUrls.empty()) {
-        return matchesAnyPattern(url, e->allowedUrls);
-    }
-    if (!e->blockExternal) return true;
-
-    if (startsWithInsensitive(url, "file://")) return true;
-    if (startsWithInsensitive(url, "http://localhost") ||
-        startsWithInsensitive(url, "https://localhost") ||
-        startsWithInsensitive(url, "http://127.0.0.1") ||
-        startsWithInsensitive(url, "https://127.0.0.1")) {
-        return true;
-    }
-    for (const auto& fm : e->folderMappings) {
-        std::string hostPrefix = "https://" + fm.host + "/";
-        std::string hostExact  = "https://" + fm.host;
-        if (url == hostExact || startsWithInsensitive(url, hostPrefix.c_str())) {
-            return true;
-        }
-    }
-    return false;
+    return sec::isNavigationAllowedUrl(e->blockExternal, e->allowedUrls,
+                                       collectMappedHosts(e), url);
 }
 
 static std::vector<std::string> readStringArrayOption(zeraValue map, const char* key) {

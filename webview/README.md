@@ -1,49 +1,42 @@
 # Zera `webview` Package
 
-Cross-platform desktop WebView package for Zera featuring native Windows WebView2 (and WebKitGTK / Cocoa WebKit), deep `async` / `await` Event Loop integration, bidirectional JavaScript IPC, request interception, native OS dialogs, menus, and system tray support.
+Cross-platform desktop WebView framework for Zera featuring native Windows WebView2 (and WebKitGTK / Cocoa WebKit), deep `async` / `await` Event Loop integration, bidirectional JavaScript IPC, request interception, native OS dialogs, declarative menus, and system tray support.
 
-## Features
+## Architecture
 
-- **`Window`-first OOP API**: Create windows directly via `new webview.Window(options)` or `webview.open(options)`.
-- **Native Zera `async` / `await` Integration**:
-  - `await win.ready()` resolves once the WebView engine finishes initialization.
-  - `await win.eval(js)` returns parsed Zera values (`Null`, `Bool`, `Int`, `Float`, `String`, `Array`, `Map`) via `Future`.
-  - `win.bind(name, fn)` seamlessly supports both synchronous `fn` and `async fn` handlers, propagating Zera exceptions as JS `Promise` rejections.
-  - `await win.runAsync()` / `await webview.runAsync()` run cleanly inside `asyncio.run(...)` without busy polling.
-- **Bidirectional Event Bus**: `win.emit(event, data)` / `win.on(event, fn)` paired with `window.zera.on(event, fn)` and `window.zera.emit(event, data)` in JavaScript.
-- **Request & Navigation Control**: `win.serveFolder(host, folder)`, `win.onRequest(pattern, handler)` returning `{ "status", "contentType", "body" }`, and cancelable `win.onNavigate(fn)`.
-- **Full WebView2 Capabilities**: `await win.screenshot(path)`, `await win.printToPdf(path)`, `await win.clearBrowsingData(kind)`, `await win.cookies(url)` / `setCookie` / `deleteCookies`, `setMuted` / `isMuted`, `setStatusBar`, `setAcceleratorKeys`, `userDataFolder`, `onNewWindow`, `onDownload`, and `onPermission`.
-- **Security & Safety by Design**: Strict JS identifier validation on `bind`/`unbind` (reserved bridge protection), injection-safe `win.call(fn, ...args)` & `await win.callAsync(fn, ...args)` (blocking `__proto__`/`constructor` paths), `trustedOrigins` policy, `allowedUrls` / `blockExternal`, `safeErrors` redaction, and one-flag `"sandbox": True` hardening.
-- **Developer & Desktop Extras**: Native `onFileDrop(fn(paths))` drag-and-drop support, `webview.isAvailable()` / `webview.runtimeInfo()`, `win.watchFolder(dir)` live reload, and Linux WebKitGTK runtime support.
-- **Desktop Integration**: `webview.alert`, `webview.confirm`, `webview.messageBox`, `webview.openFile`, `webview.openFiles`, `webview.saveFile`, `webview.pickFolder`, `webview.pickColor`, `webview.Menu`, `webview.Tray`, `webview.notify`, `webview.requestSingleInstance`, `webview.focusWindow`.
-
-## Build
-
-Requires MinGW-w64 `g++` (Windows) or `pkg-config` + `gtk+-3.0` / `webkit2gtk` (Linux) or Xcode Command Line Tools (macOS), alongside Zera's shared library (`libzera`):
-
-```sh
-make
-```
+- `init.zera` — Public API barrel (`DEFAULT_*`, `WebViewError`, `WindowClosedError`, `SecurityError`, `WebSurface`, `Window`, `Menu`, `Tray`, `buildMenu`, `open`, `windows`, `get`, OS dialogs & notifications).
+- `lib/errors.zera` — Dimension/zoom constants & exception hierarchy (`WebViewError`, `WindowClosedError`, `SecurityError`).
+- `lib/utils.zera` — Runtime JSON helpers, `mergeMaps`, `copyAllowedKeys`, validated file/dir checks (`fs`/`dir`/`path`), and arg application.
+- `lib/surface.zera` — `WebSurface` base class managing WebView2 navigation, `serveFolder`, `injectCss`, settings, screenshots, PDF export, cookies, safe IPC (`bind`/`expose`/`call`/`callAsync`/`emit`/`on`), and security policies (`trustedOrigins`, `allowedUrls`, `blockExternal`, `safeErrors`).
+- `lib/window.zera` — `Window of WebSurface` desktop chrome, lifecycle (`ready`, `show`, `hide`, `close`, `runAsync`), geometry, appearance, live `watchFolder`, window-owned `alert`/`confirm`, and active window registry.
+- `lib/os_ui.zera` — `Menu`, `buildMenu(items)`, `Tray`, OS file/folder/color/message dialogs, `notify`, `requestSingleInstance`, and `focusWindow`.
+- `src/wv_security.h`, `src/wv_window.cpp`, `src/wv_os_ui.cpp`, `src/wv_runtime.cpp`, `src/_webview.cpp` — Native C++14 WebView2 / Win32 / GTK / Cocoa layer.
 
 ## Quick Start
 
 ```zera
 import webview
+import asyncio
 
-let win = new webview.Window({
-    "title": "My Zera App",
-    "width": 800,
-    "height": 540,
-    "darkMode": True
-})
+async fn main():
+    let win = new webview.Window({
+        "title": "My Zera App",
+        "width": 860,
+        "height": 580,
+        "darkMode": True,
+        "html": "<h1>Hello from Zera</h1>"
+    })
+    await win.runAsync()
+end
 
-win.setHtml("<h1>Hello from Zera</h1>")
-win.run()
+asyncio.run(main())
 ```
 
-## Testing
+## Examples & Testing
 
-```sh
-zera tests/test_unit.zera
-zera tests/test_e2e.zera
-```
+- Examples: `examples/01_quick_notes.zera`, `examples/02_system_monitor_tray.zera`, `examples/03_http_studio.zera`, `examples/04_drop_asset_viewer.zera`
+- Run full C++ native + Zera unit + WebView2 E2E + `curl` integration suite:
+  ```powershell
+  make test-native
+  powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
+  ```

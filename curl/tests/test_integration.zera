@@ -1,0 +1,184 @@
+import curl
+from curl import Session
+import asyncio
+import datetime
+import dir
+import fs
+import os
+import path
+import assert
+
+class CustomApiClient of Session:
+    public callCount
+
+    init(baseUrl):
+        super.init({
+            "baseUrl": baseUrl,
+            "bearer": "secret_token_99",
+            "headers": { "X-Client-Class": "CustomApiClient" }
+        })
+        self.callCount = 0
+        let me = self
+        self.use(fn(phase, payload):
+            if phase == "request":
+                me.callCount += 1
+                let opts = payload["options"]
+                let hdrs = opts.has("headers") ? opts["headers"] else {}
+                hdrs["X-Intercepted"] = "yes-${me.callCount}"
+                opts["headers"] = hdrs
+                payload["options"] = opts
+                return payload
+            elif phase == "response":
+                payload.headers["x-post-hook"] = "tagged"
+                return payload
+            end
+            return Null
+        end)
+    end
+
+    async getEcho(tag):
+        return await self.get("/echo", { "params": { "tag": tag } })
+    end
+end
+
+async fn runIntegrationSuite(baseUrl):
+    # 1. Async GET with query params & custom headers
+    let rGet = await curl.get("${baseUrl}/echo", {
+        "params": { "q": "hello world", "n": 42 },
+        "headers": { "X-Test": "ZeraAsync" }
+    })
+    assert.equal(rGet.status, 200)
+    assert.isTrue(rGet.ok)
+    assert.equal(rGet.header("X-Zera-Server"), "ok")
+    let jGet = rGet.json()
+    assert.equal(jGet["query"]["q"], "hello world")
+    assert.equal(jGet["query"]["n"], "42")
+    assert.equal(jGet["headers"]["X-Test"], "ZeraAsync")
+
+    # 2. POST (JSON & form), PUT, PATCH, DELETE, del, HEAD, OPTIONS
+    let rPostJson = await curl.post("${baseUrl}/echo", {
+        "json": { "lang": "Zera", "ver": 1 }
+    })
+    assert.equal(rPostJson.status, 200)
+    assert.equal(rPostJson.json()["method"], "POST")
+    assert.equal(rPostJson.json()["json"]["lang"], "Zera")
+
+    let rPostForm = await curl.post("${baseUrl}/echo", {
+        "form": { "user": "riad", "mode": "fast" }
+    })
+    assert.isTrue(rPostForm.json()["body"].contains("user=riad"))
+
+    let rPut = await curl.put("${baseUrl}/echo", { "body": "raw-put" })
+    assert.equal(rPut.json()["method"], "PUT")
+    assert.equal(rPut.json()["body"], "raw-put")
+
+    let rPatch = await curl.patch("${baseUrl}/echo", { "json": { "p": True } })
+    assert.equal(rPatch.json()["method"], "PATCH")
+
+    let rDel = await curl.delete("${baseUrl}/echo")
+    assert.equal(rDel.json()["method"], "DELETE")
+
+    let rDelAlias = await curl.del("${baseUrl}/echo")
+    assert.equal(rDelAlias.json()["method"], "DELETE")
+
+    let rHead = await curl.head("${baseUrl}/echo")
+    assert.equal(rHead.status, 200)
+    assert.equal(rHead.body, "")
+
+    let rOpt = await curl.options("${baseUrl}/echo")
+    assert.equal(rOpt.status, 200)
+    assert.equal(rOpt.json()["method"], "OPTIONS")
+
+    # 3. Automatic retries on 503 via asyncio.sleep
+    let rRetry = await curl.get("${baseUrl}/flaky", {
+        "params": { "id": "case_retry", "fail": 2 },
+        "retries": 3,
+        "retryDelayMs": 20
+    })
+    assert.equal(rRetry.status, 200)
+    assert.equal(rRetry.json()["attempts"], 3)
+
+    # 4. Concurrent batch() + curl_multi speedup check
+    let t0 = datetime.nowMs()
+    let batchRes = await curl.batch([
+        { "url": "${baseUrl}/slow?ms=120&i=1" },
+        { "url": "${baseUrl}/slow?ms=120&i=2" },
+        { "url": "${baseUrl}/slow?ms=120&i=3" },
+        curl.get("${baseUrl}/slow?ms=120&i=4"),
+        curl.get("${baseUrl}/slow?ms=120&i=5")
+    ])
+    let elapsed = datetime.nowMs() - t0
+    assert.equal(batchRes.len(), 5)
+    for r in batchRes:
+        assert.equal(r.status, 200)
+    end
+    assert.isTrue(elapsed < 450)
+
+    # 5. allSettled() with mix of ok + failing request & race()
+    let settled = await curl.allSettled([
+        curl.get("${baseUrl}/echo?ok=1"),
+        curl.get("${baseUrl}/blob", { "maxBytes": 4 })
+    ])
+    assert.equal(settled.len(), 2)
+    assert.equal(settled[0]["status"], "fulfilled")
+    assert.equal(settled[1]["status"], "rejected")
+
+    let winner = await curl.race([
+        curl.get("${baseUrl}/slow?ms=250&tag=slow"),
+        curl.get("${baseUrl}/slow?ms=10&tag=fast")
+    ])
+    assert.equal(winner.json()["query"]["tag"], "fast")
+
+    # 6. withTimeout() throws TimeoutError when request takes longer
+    let timedOut = False
+    try:
+        await curl.withTimeout(curl.get("${baseUrl}/slow?ms=250"), 40)
+    catch err of TimeoutError:
+        timedOut = True
+    end
+    assert.isTrue(timedOut)
+
+    # 7. Subclassed Session (`CustomApiClient`) + request/response interceptors
+    let client = new CustomApiClient(baseUrl)
+    let rs1 = await client.getEcho("alpha")
+    let rs2 = await client.post("/echo", { "json": { "n": 99 } })
+    assert.equal(client.callCount, 2)
+    assert.equal(rs1.json()["headers"]["Authorization"], "Bearer secret_token_99")
+    assert.equal(rs1.json()["headers"]["X-Client-Class"], "CustomApiClient")
+    assert.equal(rs1.json()["headers"]["X-Intercepted"], "yes-1")
+    assert.equal(rs1.header("x-post-hook"), "tagged")
+    assert.equal(rs2.json()["headers"]["X-Intercepted"], "yes-2")
+
+    # 8. Streaming download into auto-created nested directory
+    let dlDir = path.join("tests", "_dl_tmp")
+    let dlPath = path.join(dlDir, "sub", "payload.txt")
+    let dlRes = await curl.download("${baseUrl}/blob", dlPath)
+    assert.equal(dlRes.status, 200)
+    assert.isTrue(fs.exists(dlPath))
+    assert.equal(fs.read(dlPath), "ZERA-CURL-STREAM-PAYLOAD-0123456789")
+    dir.remove(dlDir, True)
+
+    # 9. HttpError & maxBytes guard
+    let r404 = await curl.get("${baseUrl}/not-found")
+    assert.equal(r404.status, 404)
+    assert.throws(fn(): r404.raiseForStatus() end, curl.HttpError)
+
+    let failedMax = False
+    try:
+        await curl.get("${baseUrl}/blob", { "maxBytes": 8 })
+    catch err:
+        failedMax = True
+    end
+    assert.isTrue(failedMax)
+end
+
+let baseUrl = os.getEnv("ZERA_CURL_TEST_URL")
+assert.notNull(baseUrl)
+
+# Synchronous fetch outside event loop
+let syncRes = curl.fetchSync("GET", "${baseUrl}/echo?sync=1")
+assert.equal(syncRes.status, 200)
+assert.equal(syncRes.json()["query"]["sync"], "1")
+
+asyncio.run(runIntegrationSuite(baseUrl))
+print("curl integration suite passed cleanly! (" + curl.version() + ")")

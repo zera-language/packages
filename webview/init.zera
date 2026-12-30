@@ -1,10 +1,25 @@
-import "./native" as native
-import "./window" as winMod
-import "./os_ui" as uiMod
+# webview - Modular cross-platform desktop WebView framework for Zera.
 
-let Window = winMod.Window
-let Menu   = uiMod.Menu
-let Tray   = uiMod.Tray
+import "./_webview"    as _wv
+import "./lib/errors"  as errors
+import "./lib/surface" as surface
+import "./lib/window"  as winMod
+import "./lib/os_ui"   as uiMod
+
+const DEFAULT_WIDTH  = errors.DEFAULT_WIDTH
+const DEFAULT_HEIGHT = errors.DEFAULT_HEIGHT
+const MIN_ZOOM       = errors.MIN_ZOOM
+const MAX_ZOOM       = errors.MAX_ZOOM
+
+let WebViewError      = errors.WebViewError
+let WindowClosedError = errors.WindowClosedError
+let SecurityError     = errors.SecurityError
+
+let WebSurface = surface.WebSurface
+let Window     = winMod.Window
+let Menu       = uiMod.Menu
+let Tray       = uiMod.Tray
+let buildMenu  = uiMod.buildMenu
 
 fn open(options = {}):
     let w = new Window(options)
@@ -12,37 +27,14 @@ fn open(options = {}):
     return w
 end
 
-fn run():
-    native.appRun()
-end
-
-fn runAsync():
-    return native.appRunAsync()
-end
-
-fn quit():
-    native.appQuit()
-end
-
-fn version():
-    return native.version()
-end
-
-fn windows():
-    return winMod.activeWindows()
-end
-
-fn get(id):
-    return winMod.getWindow(id)
-end
-
-fn isAvailable():
-    return native.isAvailable()
-end
-
-fn runtimeInfo():
-    return native.runtimeInfo()
-end
+fn run():         _wv.appRun() end
+fn runAsync():    return _wv.appRunAsync() end
+fn quit():        _wv.appQuit() end
+fn version():     return _wv.version() end
+fn isAvailable(): return _wv.isAvailable() end
+fn runtimeInfo(): return _wv.runtimeInfo() end
+fn windows():     return winMod.activeWindows() end
+fn get(id):       return winMod.getWindow(id) end
 
 let alert                 = uiMod.alert
 let confirm               = uiMod.confirm

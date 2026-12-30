@@ -1,0 +1,305 @@
+# webview/lib/surface.zera - Base WebSurface handling WebView2 content, IPC, cookies, & security.
+
+import "../_webview" as _wv
+import dir
+import path
+import "./utils" as utils
+
+class WebSurface:
+    protected _id, _handle, _events, _safeErrors
+
+    init(id, handle, safeErrors = False):
+        self._id         = id
+        self._handle     = handle
+        self._events     = {}
+        self._safeErrors = safeErrors
+    end
+
+    protected _onEvent(name, handler):
+        _wv.winOnEvent(self._handle, name, handler)
+        return self
+    end
+
+    async _awaitBound(seq, task):
+        try:
+            let value = await task
+            _wv.winResolveBind(self._id, seq, True, value)
+        catch err:
+            let msg = "Action rejected."
+            if !self._safeErrors and err != Null:
+                msg = err.message
+            end
+            _wv.winResolveBind(self._id, seq, False, msg)
+        end
+    end
+
+    _dispatchEvent(event, data):
+        if !self._events.has(event):
+            return
+        end
+        for cb in self._events[event]:
+            cb(data)
+        end
+    end
+
+    # ---------- Browser Navigation & Content ----------
+
+    setHtml(html):
+        _wv.winSetHtml(self._handle, html)
+        return self
+    end
+
+    navigate(url):
+        _wv.winNavigate(self._handle, url)
+        return self
+    end
+
+    loadFile(filePath):
+        let resolved = utils.requireExistingFile(filePath, "loadFile()")
+        _wv.winLoadFile(self._handle, resolved)
+        return self
+    end
+
+    serveFolder(host, folder):
+        let resolved = utils.requireExistingDir(folder, "serveFolder()")
+        _wv.winServeFolder(self._handle, host, resolved)
+        return self
+    end
+
+    injectCss(css):
+        _wv.winInjectCss(self._handle, css)
+        return self
+    end
+
+    onRequest(pattern, handler):
+        _wv.winOnRequest(self._handle, pattern, handler)
+        return self
+    end
+
+    reload():
+        _wv.winReload(self._handle)
+        return self
+    end
+
+    stop():
+        _wv.winStop(self._handle)
+        return self
+    end
+
+    back():
+        _wv.winBack(self._handle)
+        return self
+    end
+
+    forward():
+        _wv.winForward(self._handle)
+        return self
+    end
+
+    canGoBack():                 return _wv.winCanGoBack(self._handle) end
+    canGoForward():              return _wv.winCanGoForward(self._handle) end
+    url():                       return _wv.winUrl(self._handle) end
+    pageTitle():                 return _wv.winPageTitle(self._handle) end
+    zoom():                      return _wv.winZoom(self._handle) end
+
+    setZoom(factor):
+        _wv.winSetZoom(self._handle, factor)
+        return self
+    end
+
+    setUserAgent(ua):
+        _wv.winSetUserAgent(self._handle, ua)
+        return self
+    end
+
+    setContextMenu(enabled):
+        _wv.winSetContextMenu(self._handle, enabled)
+        return self
+    end
+
+    setDevTools(enabled):
+        _wv.winSetDevTools(self._handle, enabled)
+        return self
+    end
+
+    openDevTools():
+        _wv.winOpenDevTools(self._handle)
+        return self
+    end
+
+    setStatusBar(enabled):
+        _wv.winSetStatusBar(self._handle, enabled)
+        return self
+    end
+
+    setAcceleratorKeys(enabled):
+        _wv.winSetAcceleratorKeys(self._handle, enabled)
+        return self
+    end
+
+    setMuted(muted):
+        _wv.winSetMuted(self._handle, muted)
+        return self
+    end
+
+    isMuted():                   return _wv.winIsMuted(self._handle) end
+
+    clearCache():
+        _wv.winClearCache(self._handle)
+        return self
+    end
+
+    clearCookies():
+        _wv.winClearCookies(self._handle)
+        return self
+    end
+
+    printPage():
+        _wv.winPrintPage(self._handle)
+        return self
+    end
+
+    # ---------- Async Capture, PDF & Cookies ----------
+
+    screenshot(filePath, format = "png"):
+        let target = path.resolve(filePath)
+        let parent = path.dirName(target)
+        if parent != "" and !dir.exists(parent):
+            dir.create(parent, True)
+        end
+        return _wv.winScreenshotAsync(self._handle, target, format)
+    end
+
+    printToPdf(filePath, options = Null):
+        let target = path.resolve(filePath)
+        let parent = path.dirName(target)
+        if parent != "" and !dir.exists(parent):
+            dir.create(parent, True)
+        end
+        if options == Null:
+            return _wv.winPrintToPdfAsync(self._handle, target)
+        end
+        return _wv.winPrintToPdfAsync(self._handle, target, options)
+    end
+
+    clearBrowsingData(kind = "all"):
+        return _wv.winClearBrowsingDataAsync(self._handle, kind)
+    end
+
+    cookies(url = ""):
+        return _wv.winCookiesAsync(self._handle, url)
+    end
+
+    setCookie(cookie):
+        _wv.winSetCookie(self._handle, cookie)
+        return self
+    end
+
+    deleteCookies(name, url = ""):
+        _wv.winDeleteCookies(self._handle, name, url)
+        return self
+    end
+
+    # ---------- Script, Safe IPC & Event Bus ----------
+
+    initScript(js):
+        _wv.winInitScript(self._handle, js)
+        return self
+    end
+
+    exec(js):
+        _wv.winExec(self._handle, js)
+        return self
+    end
+
+    eval(js):       return _wv.winEvalAsync(self._handle, js) end
+
+    call(jsFn, ...args):
+        _wv.winCallJsArgs(self._handle, jsFn, args)
+        return self
+    end
+
+    callAsync(jsFn, ...args):
+        return _wv.winCallJsAsyncArgs(self._handle, jsFn, args)
+    end
+
+    bind(name, handler):
+        _wv.winBind(self._handle, name, fn(...args):
+            try:
+                return utils.applyArgs(handler, args)
+            catch err:
+                return { "__wvError": err.message }
+            end
+        end)
+        return self
+    end
+
+    expose(handlers):
+        if handlers == Null:
+            return self
+        end
+        for name in handlers.keys():
+            self.bind(name, handlers[name])
+        end
+        return self
+    end
+
+    unbind(name):
+        _wv.winUnbind(self._handle, name)
+        return self
+    end
+
+    on(event, handler):
+        if !self._events.has(event):
+            self._events[event] = []
+        end
+        self._events[event].append(handler)
+        return self
+    end
+
+    off(event):
+        if self._events.has(event):
+            self._events.pop(event)
+        end
+        return self
+    end
+
+    emit(event, data = Null):
+        _wv.winEmit(self._handle, event, data)
+        return self
+    end
+
+    # ---------- Security Policies ----------
+
+    setTrustedOrigins(patterns):
+        _wv.winSetTrustedOrigins(self._handle, patterns)
+        return self
+    end
+
+    setAllowedUrls(patterns):
+        _wv.winSetAllowedUrls(self._handle, patterns)
+        return self
+    end
+
+    setBlockExternal(enabled):
+        _wv.winSetBlockExternal(self._handle, enabled)
+        return self
+    end
+
+    setSafeErrors(enabled):
+        self._safeErrors = enabled
+        _wv.winSetSafeErrors(self._handle, enabled)
+        return self
+    end
+
+    # ---------- Web & Security Events ----------
+
+    onReady(handler):       return self._onEvent("ready", handler) end
+    onLoad(handler):        return self._onEvent("load", handler) end
+    onNavigate(handler):    return self._onEvent("navigate", handler) end
+    onTitleChange(handler): return self._onEvent("title", handler) end
+    onNewWindow(handler):   return self._onEvent("newWindow", handler) end
+    onDownload(handler):    return self._onEvent("download", handler) end
+    onPermission(handler):  return self._onEvent("permission", handler) end
+    onFileDrop(handler):    return self._onEvent("fileDrop", handler) end
+end

@@ -64,15 +64,21 @@ else
   RM_F  = rm -f $(1)
 endif
 
-.PHONY: all clean
+.PHONY: all clean test-native
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
-$(BUILD_DIR)/_curl.o: $(SRC_DIR)/_curl.c | $(BUILD_DIR)
+$(BUILD_DIR)/_curl.o: $(SRC_DIR)/_curl.c $(SRC_DIR)/curl_internal.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/test_curl_native$(if $(filter Windows_NT,$(OS)),.exe,): tests/native/test_curl_native.c $(SRC_DIR)/curl_internal.h | $(BUILD_DIR)
+	$(CC) -std=c99 -O2 -Wall -Wextra -Werror $< -o $@
+
+test-native: $(BUILD_DIR)/test_curl_native$(if $(filter Windows_NT,$(OS)),.exe,)
+	$<
 
 $(BUILD_DIR):
 	@$(call MKDIR,$(BUILD_DIR))

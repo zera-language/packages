@@ -1,0 +1,93 @@
+# Real-world Example 04: Asset & Drag-Drop Inspector using serveFolder, watchFolder, onFileDrop & onRequest.
+
+import webview
+import asyncio
+import dir
+import fs
+import json
+import path
+
+async fn main():
+    let demoDir = path.resolve(path.join("examples", "_served_assets"))
+    dir.create(demoDir, True)
+    fs.write(path.join(demoDir, "index.html"), `<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; background: #111827; color: #f3f4f6; }
+    .drop { border: 2px dashed #4b5563; border-radius: 14px; padding: 28px; text-align: center; margin-bottom: 16px; }
+    ul { background: #1f2937; border-radius: 10px; padding: 14px 28px; min-height: 120px; }
+    button { background: #10b981; color: #052e16; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h2>Zera Asset &amp; Folder Inspector</h2>
+  <div class="drop">
+    Drag files anywhere onto this window or <button onclick="pickFiles()">Browse Files</button>
+    <button style="background:#38bdf8;color:#082f49" onclick="refreshList()">Refresh Folder</button>
+  </div>
+  <ul id="out"></ul>
+  <script>
+    function showItems(items) {
+      const ul = document.getElementById('out');
+      ul.innerHTML = '';
+      items.forEach(x => {
+        const li = document.createElement('li');
+        li.textContent = x;
+        ul.appendChild(li);
+      });
+    }
+    async function refreshList() {
+      const res = await fetch('https://assets.local/api/list');
+      const data = await res.json();
+      showItems(data.files);
+    }
+    async function pickFiles() {
+      const files = await window.pickMultiple();
+      if (files && files.length) showItems(files);
+    }
+    window.zera.on('dropped', (paths) => showItems(paths));
+    window.zera.on('folderChanged', () => refreshList());
+    window.addEventListener('DOMContentLoaded', refreshList);
+  </script>
+</body>
+</html>`)
+
+    let win = new webview.Window({
+        "title": "Zera Asset Inspector",
+        "width": 780,
+        "height": 540,
+        "darkMode": True,
+        "sandbox": True,
+        "serve": { "host": "assets.local", "dir": demoDir }
+    })
+
+    win.onRequest("https://assets.local/api/list", fn(req):
+        return {
+            "status": 200,
+            "contentType": "application/json",
+            "body": json.encode({ "files": dir.list(demoDir) })
+        }
+    end)
+
+    win.onPermission(fn(req) => "deny")
+    win.onDownload(fn(dl) => False)
+    win.onFileDrop(fn(paths):
+        win.emit("dropped", paths)
+    end)
+    win.bind("pickMultiple", fn():
+        return webview.openFiles({ "window": win, "title": "Select Assets to Inspect" })
+    end)
+
+    win.watchFolder(demoDir, fn(changedDir):
+        win.emit("folderChanged", changedDir)
+    end)
+
+    await win.ready()
+    win.navigate("https://assets.local/index.html")
+    await win.runAsync()
+    win.unwatchFolder()
+    dir.remove(demoDir, True)
+end
+
+asyncio.run(main())

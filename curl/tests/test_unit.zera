@@ -1,0 +1,139 @@
+import curl
+import "./../lib/errors"   as errors
+import "./../lib/utils"    as utils
+import "./../lib/response" as respMod
+import fs
+import dir
+import path
+import assert
+
+# 1. Constants & Custom Exception Hierarchy
+assert.equal(curl.DEFAULT_TIMEOUT_MS, 30000)
+assert.equal(curl.DEFAULT_CONNECT_TIMEOUT_MS, 10000)
+assert.equal(curl.DEFAULT_MAX_REDIRECTS, 10)
+assert.equal(curl.DEFAULT_MAX_BYTES, 67108864)
+assert.isTrue(curl.version().len() > 0)
+
+let reqErr = new curl.RequestError("bad url", "url")
+assert.isTrue(reqErr instanceof curl.RequestError)
+assert.isTrue(reqErr instanceof ValueError)
+assert.equal(reqErr.field, "url")
+assert.equal(reqErr.message, "bad url")
+
+let fakeRes = new curl.Response({
+    "status": 404,
+    "ok": False,
+    "url": "https://api.local/missing",
+    "headers": { "content-type": "application/json", "x-request-id": "req_77" },
+    "body": "{\"error\":\"missing\",\"code\":404}",
+    "contentType": "application/json",
+    "elapsedMs": 12.5,
+    "bytes": 30
+})
+
+let httpErr = new curl.HttpError(404, "https://api.local/missing", fakeRes)
+assert.isTrue(httpErr instanceof curl.HttpError)
+assert.isTrue(httpErr instanceof RuntimeError)
+assert.equal(httpErr.status, 404)
+assert.equal(httpErr.url, "https://api.local/missing")
+assert.equal(httpErr.response.header("X-Request-Id"), "req_77")
+
+# 2. utils: mergeMaps, encodeQuery, validateUrl, joinUrl, prepareRequest
+let merged = utils.mergeMaps({ "a": 1, "b": 2 }, Null, { "b": 20, "c": 3 })
+assert.equal(merged["a"], 1)
+assert.equal(merged["b"], 20)
+assert.equal(merged["c"], 3)
+
+let qs = utils.encodeQuery({ "q": "hello world", "lang": "zera&1" })
+assert.isTrue(qs.contains("q=hello%20world"))
+assert.isTrue(qs.contains("lang=zera%261"))
+
+assert.equal(utils.validateUrl("  https://example.com/a  "), "https://example.com/a")
+assert.throws(fn(): curl.request("GET", "") end, curl.RequestError)
+assert.throws(fn(): curl.request("", "https://example.com") end, curl.RequestError)
+assert.throws(fn(): curl.fetchSync("GET", "   ") end, curl.RequestError)
+assert.throws(fn(): utils.validateUrl("") end)
+assert.throws(fn(): utils.validateUrl("   ") end)
+assert.throws(fn(): utils.validateUrl(123) end)
+
+assert.equal(utils.joinUrl("https://api.local/", "/v1/items"), "https://api.local/v1/items")
+assert.equal(utils.joinUrl("https://api.local", "v1/items"), "https://api.local/v1/items")
+assert.equal(utils.joinUrl("https://api.local/", "v1/items"), "https://api.local/v1/items")
+assert.equal(utils.joinUrl("https://api.local", "https://other.local/x"), "https://other.local/x")
+
+let prep = utils.prepareRequest("POST", "https://api.local/search?existing=1", {
+    "params": { "page": 2 },
+    "bearer": "tok_abc",
+    "json": { "active": True }
+}, {
+    "timeoutMs": 5000,
+    "headers": { "X-Default": "one" }
+})
+assert.equal(prep["method"], "POST")
+assert.isTrue(prep["url"].contains("existing=1&page=2"))
+assert.equal(prep["opts"]["timeoutMs"], 5000)
+let hdrs = prep["opts"]["_headerLines"]
+assert.isTrue(hdrs.contains("Authorization: Bearer tok_abc"))
+assert.isTrue(hdrs.contains("X-Default: one"))
+assert.isTrue(hdrs.contains("Content-Type: application/json"))
+assert.isTrue(prep["opts"]["body"].contains("active"))
+
+let formPrep = utils.prepareRequest("POST", "https://api.local/login", {
+    "form": { "user": "riad", "role": "admin" }
+})
+assert.isTrue(formPrep["opts"]["_headerLines"].contains("Content-Type: application/x-www-form-urlencoded"))
+assert.isTrue(formPrep["opts"]["body"].contains("user=riad"))
+
+assert.throws(fn(): utils.prepareRequest("", "https://api.local") end)
+
+# 3. Response helpers, categories, lazy JSON decode & caching, saveTo, raiseForStatus
+assert.equal(fakeRes.text(), "{\"error\":\"missing\",\"code\":404}")
+assert.equal(fakeRes.header("CONTENT-TYPE"), "application/json")
+assert.equal(fakeRes.header("X-Missing", "fallback"), "fallback")
+assert.isFalse(fakeRes.isRedirect())
+assert.isTrue(fakeRes.isClientError())
+assert.isFalse(fakeRes.isServerError())
+assert.equal(fakeRes.category(), "client_error")
+
+let decoded1 = fakeRes.json()
+let decoded2 = fakeRes.json()
+assert.equal(decoded1["error"], "missing")
+assert.equal(decoded2["code"], 404)
+
+assert.throws(fn(): fakeRes.raiseForStatus() end, curl.HttpError)
+
+let okRes = new curl.Response({
+    "status": 201, "ok": True, "url": "u", "headers": {},
+    "body": "saved-ok", "contentType": "text/plain", "elapsedMs": 1, "bytes": 8
+})
+assert.equal(okRes.category(), "success")
+assert.equal(okRes.raiseForStatus(), okRes)
+
+let redirRes = new curl.Response({
+    "status": 302, "ok": False, "url": "u", "headers": {},
+    "body": "", "contentType": "", "elapsedMs": 1, "bytes": 0
+})
+assert.isTrue(redirRes.isRedirect())
+assert.equal(redirRes.category(), "redirect")
+
+let srvRes = new curl.Response({
+    "status": 503, "ok": False, "url": "u", "headers": {},
+    "body": "", "contentType": "", "elapsedMs": 1, "bytes": 0
+})
+assert.isTrue(srvRes.isServerError())
+assert.equal(srvRes.category(), "server_error")
+
+let tmpDir = path.join("tests", "_unit_tmp")
+let tmpOut = path.join(tmpDir, "nested", "body.txt")
+let saved = okRes.saveTo(tmpOut)
+assert.isTrue(fs.exists(saved))
+assert.equal(fs.read(saved), "saved-ok")
+dir.remove(tmpDir, True)
+
+# 4. Session validation
+let s = new curl.Session({ "baseUrl": "https://api.local" })
+assert.isTrue(s instanceof curl.BaseClient)
+assert.equal(s.baseUrl, "https://api.local")
+assert.throws(fn(): s.use("not-callable") end, curl.RequestError)
+
+print("curl unit tests passed!")
