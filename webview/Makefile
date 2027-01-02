@@ -32,14 +32,14 @@ endif
 
 SRC_DIR = src
 BUILD_DIR = build
-SRCS = $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/wv_runtime.cpp $(SRC_DIR)/wv_window.cpp $(SRC_DIR)/wv_os_ui.cpp $(SRC_DIR)/_webview.cpp
-OBJS = $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(SRCS))
+COMMON_SRCS = $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/wv_runtime.cpp $(SRC_DIR)/wv_window.cpp $(SRC_DIR)/wv_os_ui.cpp $(SRC_DIR)/_webview.cpp
 
 CXXFLAGS_COMMON = -std=c++14 -O2 -Wall -Wextra -Wno-unused-parameter -DZERA_SHARED \
                   -I"$(ZERA_INCLUDE_DIR)" -I"$(SRC_DIR)" -I"$(SRC_DIR)/vendor"
 
 ifeq ($(OS),Windows_NT)
   TARGET = _webview.dll
+  SRCS = $(COMMON_SRCS) $(SRC_DIR)/wv_backend_win.cpp
   CXXFLAGS = $(CXXFLAGS_COMMON) -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN
   LDFLAGS = -shared -static-libgcc -static-libstdc++ -L"$(ZERA_LIB_DIR)" -lzera \
             -lole32 -loleaut32 -luuid -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lgdi32 -ldwmapi -luser32 -ladvapi32
@@ -51,9 +51,11 @@ else
   CXXFLAGS = $(CXXFLAGS_COMMON) -fPIC
   ifeq ($(UNAME_S),Darwin)
     TARGET = _webview.dylib
+    SRCS = $(COMMON_SRCS) $(SRC_DIR)/wv_backend_mac.mm
     LDFLAGS = -dynamiclib -L"$(ZERA_LIB_DIR)" -lzera -framework Cocoa -framework WebKit
   else
     TARGET = _webview.so
+    SRCS = $(COMMON_SRCS) $(SRC_DIR)/wv_backend_linux.cpp
     PKG_CFLAGS := $(shell pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --cflags gtk+-3.0 webkit2gtk-4.0)
     PKG_LIBS   := $(shell pkg-config --libs gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --libs gtk+-3.0 webkit2gtk-4.0)
     CXXFLAGS += $(PKG_CFLAGS)
@@ -63,6 +65,8 @@ else
   RM_RF = rm -rf $(1)
   RM_F  = rm -f $(1)
 endif
+
+OBJS = $(patsubst $(SRC_DIR)/%.mm,$(BUILD_DIR)/%.o,$(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(SRCS)))
 
 .PHONY: all clean test-native
 
@@ -75,8 +79,11 @@ $(TARGET): $(OBJS)
 $(BUILD_DIR)/wv_impl.o: $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/vendor/webview.h | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -w -c $< -o $@
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/wv_runtime.h $(SRC_DIR)/wv_security.h $(SRC_DIR)/wv_win32_frameless.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/wv_runtime.h $(SRC_DIR)/wv_backend.h $(SRC_DIR)/wv_security.h $(SRC_DIR)/wv_win32_frameless.h | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.mm $(SRC_DIR)/wv_runtime.h $(SRC_DIR)/wv_backend.h $(SRC_DIR)/wv_security.h | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -ObjC++ -c $< -o $@
 
 $(BUILD_DIR)/test_wv_native$(if $(filter Windows_NT,$(OS)),.exe,): tests/native/test_wv_native.cpp $(SRC_DIR)/wv_security.h $(SRC_DIR)/wv_win32_frameless.h | $(BUILD_DIR)
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -Werror $< -o $@

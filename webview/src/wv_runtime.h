@@ -85,6 +85,7 @@ struct WinEntry {
     bool        blockExternal = false;
     bool        allowFileNavigation = true;
     bool        allowDataNavigation = true;
+    bool        allowSubframeIpc = false;
     bool        internalHtmlPending = false;
     bool        safeErrors = false;
     bool        trustedOriginsEnabled = false;
@@ -130,6 +131,10 @@ struct WinEntry {
 #ifndef _WIN32
     std::string                         queuedHtml;
     std::string                         queuedUrl;
+    int                                 watchFd = -1;
+    int                                 watchDirFd = -1;
+    std::string                         watchFolderPath;
+    uint64_t                            watchLastMs = 0;
 #endif
 
 #ifdef _WIN32

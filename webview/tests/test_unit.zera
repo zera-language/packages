@@ -28,7 +28,7 @@ assert.isTrue(ver.len() > 0)
 assert.isTrue(webview.isAvailable())
 let rinfo = webview.runtimeInfo()
 assert.isTrue(rinfo["available"])
-assert.equal(rinfo["engine"], "webview2")
+assert.isTrue(rinfo["engine"] == "webview2" or rinfo["engine"] == "webkitgtk" or rinfo["engine"] == "wkwebview")
 
 # 2. Hidden Window construction, geometry, state & close lifecycle
 let win = new webview.Window({

@@ -3,41 +3,54 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zera WebView Documentation | توثيق مكتبة WebView للغة زيرا</title>
-  <meta name="description" content="Complete beginner-friendly bilingual (Arabic & English) documentation for the Zera WebView desktop UI package." />
+  <title>Zera WebView — Desktop UI Framework &amp; Docs</title>
+  <meta name="description" content="Official bilingual documentation, tutorials, security guide, and API reference for Zera WebView — build modern desktop apps with Zera + HTML/CSS/JS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b0f19;
-      --bg-elev: #111827;
-      --bg-card: #151e30;
-      --bg-code: #090d16;
-      --text: #e5edf7;
-      --text-muted: #9aa9c1;
-      --border: #23304a;
+      --bg: #070b14;
+      --bg-2: #0c1220;
+      --surface: #11192b;
+      --surface-2: #162038;
+      --code-bg: #090e1a;
+      --text: #eef3fb;
+      --text-2: #9fb0cb;
+      --muted: #6f82a1;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hi: rgba(56, 189, 248, 0.45);
       --accent: #38bdf8;
       --accent-2: #818cf8;
+      --accent-3: #c084fc;
       --ok: #22c55e;
       --warn: #f59e0b;
-      --danger: #ef4444;
-      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-      --radius: 14px;
-      --sidebar-w: 280px;
+      --danger: #f43f5e;
+      --glow: 0 20px 60px rgba(2, 132, 199, 0.14);
+      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      --header-h: 64px;
+      --side-w: 270px;
+      --toc-w: 215px;
+      --r-md: 12px;
+      --r-lg: 18px;
     }
 
     html[data-theme="light"] {
       --bg: #f8fafc;
-      --bg-elev: #ffffff;
-      --bg-card: #ffffff;
-      --bg-code: #0f172a;
+      --bg-2: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --code-bg: #0f172a;
       --text: #0f172a;
-      --text-muted: #475569;
-      --border: #e2e8f0;
+      --text-2: #475569;
+      --muted: #64748b;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-hi: rgba(2, 132, 199, 0.45);
       --accent: #0284c7;
       --accent-2: #4f46e5;
-      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+      --accent-3: #9333ea;
+      --glow: 0 20px 50px rgba(2, 132, 199, 0.08);
+      --card-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
     }
 
     * { box-sizing: border-box; }
@@ -46,277 +59,540 @@
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, -apple-system, sans-serif;
-      line-height: 1.7;
+      font-family: 'IBM Plex Sans Arabic', 'Inter', system-ui, sans-serif;
       font-size: 15.5px;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
     html[lang="en"] body {
-      font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
     }
+
+    /* Ambient top glow */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 520px;
+      background:
+        radial-gradient(60% 60% at 20% 0%, rgba(56, 189, 248, 0.13), transparent 70%),
+        radial-gradient(50% 55% at 80% 0%, rgba(129, 140, 248, 0.13), transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    html[lang="ar"] .en { display: none !important; }
+    html[lang="en"] .ar { display: none !important; }
 
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    code {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.88em;
-      background: rgba(56, 189, 248, 0.12);
-      color: var(--accent);
-      padding: 2px 6px;
+
+    p > code, li > code, td > code, h2 > code, h3 > code, .mini-card code {
+      font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+      font-size: 0.85em;
+      padding: 2px 7px;
+      margin-inline: 2px;
       border-radius: 6px;
+      background: rgba(56, 189, 248, 0.11);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      color: var(--accent);
       direction: ltr;
       unicode-bidi: isolate;
     }
 
-    /* Language visibility */
-    html[lang="ar"] .en { display: none !important; }
-    html[lang="en"] .ar { display: none !important; }
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.42); }
 
-    /* Top bar */
+    /* Top Navigation */
     .topbar {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 64px;
-      background: rgba(11, 15, 25, 0.86);
-      backdrop-filter: blur(12px);
+      top: 0; left: 0; right: 0;
+      height: var(--header-h);
+      background: rgba(7, 11, 20, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 14px;
       padding: 0 22px;
-      z-index: 60;
+      z-index: 80;
     }
-    html[data-theme="light"] .topbar { background: rgba(255, 255, 255, 0.9); }
+    html[data-theme="light"] .topbar { background: rgba(248, 250, 252, 0.84); }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
-      font-weight: 800;
-      font-size: 18px;
-      letter-spacing: -0.02em;
+      gap: 11px;
       color: var(--text);
-    }
-    .brand-badge {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      display: grid;
-      place-items: center;
-      color: #fff;
       font-weight: 800;
-      font-size: 16px;
-      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
     }
-    .pill-ver {
-      font-size: 12px;
+    .brand:hover { text-decoration: none; }
+    .brand-icon {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid; place-items: center;
+      box-shadow: 0 6px 18px rgba(56, 189, 248, 0.35);
+      flex-shrink: 0;
+    }
+    .ver-pill {
+      font-size: 11.5px;
       font-weight: 600;
       padding: 2px 9px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      color: var(--text-muted);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: var(--accent);
+      direction: ltr;
     }
 
-    .topbar-actions { display: flex; align-items: center; gap: 10px; }
-    .btn-ctl {
-      background: var(--bg-card);
+    .top-search {
+      flex: 1;
+      max-width: 380px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .top-search input {
+      width: 100%;
+      background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 7px 13px;
+      padding: 8px 36px 8px 14px;
       font-family: inherit;
       font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.16s, box-shadow 0.16s;
+    }
+    html[dir="ltr"] .top-search input { padding: 8px 44px 8px 34px; }
+    html[dir="rtl"] .top-search input { padding: 8px 34px 8px 48px; }
+    .top-search input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+    }
+    .top-search svg {
+      position: absolute;
+      inset-inline-start: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .kbd-hint {
+      position: absolute;
+      inset-inline-end: 9px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      height: 36px;
+      padding: 0 12px;
+      font-family: inherit;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      transition: border-color 0.15s, transform 0.1s;
+      gap: 7px;
+      transition: all 0.15s;
+      white-space: nowrap;
     }
-    .btn-ctl:hover { border-color: var(--accent); transform: translateY(-1px); }
-    .menu-toggle { display: none; }
+    .icon-btn:hover { border-color: var(--border-hi); transform: translateY(-1px); color: var(--accent); text-decoration: none; }
+    .mob-menu-btn { display: none; padding: 0 10px; }
 
-    /* Layout */
-    .layout {
+    /* Shell */
+    .shell {
+      position: relative;
+      z-index: 1;
       display: flex;
-      padding-top: 64px;
+      padding-top: var(--header-h);
       min-height: 100vh;
     }
 
+    /* Left Sidebar */
     .sidebar {
       position: fixed;
-      top: 64px;
+      top: var(--header-h);
       bottom: 0;
-      width: var(--sidebar-w);
-      background: var(--bg-elev);
+      width: var(--side-w);
+      background: var(--bg-2);
       border-inline-end: 1px solid var(--border);
-      padding: 18px 14px 28px;
+      padding: 20px 14px 36px;
       overflow-y: auto;
-      z-index: 40;
+      z-index: 50;
     }
     html[dir="rtl"] .sidebar { right: 0; }
     html[dir="ltr"] .sidebar { left: 0; }
 
-    .search-box {
-      width: 100%;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 12px;
-      font-family: inherit;
-      font-size: 13.5px;
-      margin-bottom: 14px;
-      outline: none;
+    .nav-group { margin-bottom: 20px; }
+    .nav-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      padding: 4px 12px;
+      margin-bottom: 6px;
     }
-    .search-box:focus { border-color: var(--accent); }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      color: var(--text-2);
+      font-size: 13.8px;
+      font-weight: 500;
+      transition: all 0.14s;
+      border: 1px solid transparent;
+    }
+    .nav-item:hover {
+      background: rgba(56, 189, 248, 0.08);
+      color: var(--text);
+      text-decoration: none;
+    }
+    .nav-item.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(99, 102, 241, 0.12));
+      border-color: rgba(56, 189, 248, 0.25);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .nav-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 18px;
+    }
+    .nav-item.active .nav-num { color: var(--accent); }
 
-    .nav-group { margin-bottom: 18px; }
-    .nav-title {
+    /* Center + Right TOC Wrapper */
+    .content-stage {
+      flex: 1;
+      margin-inline-start: var(--side-w);
+      display: flex;
+      justify-content: center;
+      gap: 32px;
+      padding: 32px 34px 90px;
+    }
+    .main-col {
+      width: 100%;
+      max-width: 860px;
+      min-width: 0;
+    }
+    .toc-col {
+      width: var(--toc-w);
+      flex-shrink: 0;
+    }
+    .toc-sticky {
+      position: sticky;
+      top: calc(var(--header-h) + 28px);
+      border-inline-start: 1px solid var(--border);
+      padding-inline-start: 14px;
+    }
+    .toc-head {
       font-size: 11.5px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
-      padding: 4px 10px;
-      margin-bottom: 4px;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 10px;
     }
-    .nav-link {
+    .toc-link {
       display: block;
-      padding: 7px 10px;
-      border-radius: 8px;
-      color: var(--text-muted);
-      font-size: 14px;
-      font-weight: 500;
-      transition: background 0.15s, color 0.15s;
+      font-size: 13px;
+      color: var(--text-2);
+      padding: 4px 0;
+      transition: color 0.14s;
     }
-    .nav-link:hover, .nav-link.active {
-      background: rgba(56, 189, 248, 0.12);
-      color: var(--accent);
-      text-decoration: none;
-    }
+    .toc-link:hover, .toc-link.active { color: var(--accent); text-decoration: none; }
 
-    .main {
-      flex: 1;
-      margin-inline-start: var(--sidebar-w);
-      padding: 36px 40px 80px;
-      max-width: calc(var(--sidebar-w) + 980px);
-    }
-
-    /* Hero */
+    /* Hero Section */
     .hero {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(129, 140, 248, 0.12));
+      background: linear-gradient(155deg, rgba(17, 25, 43, 0.94), rgba(15, 23, 42, 0.78));
       border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 34px 32px;
-      margin-bottom: 36px;
-      box-shadow: var(--shadow);
+      border-radius: 22px;
+      padding: 34px;
+      box-shadow: var(--glow);
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 28px;
+      align-items: center;
+      margin-bottom: 46px;
+      position: relative;
+      overflow: hidden;
     }
-    .hero-eyebrow {
-      display: inline-block;
-      font-size: 12.5px;
-      font-weight: 700;
-      color: var(--accent);
-      background: rgba(56, 189, 248, 0.12);
+    html[data-theme="light"] .hero {
+      background: linear-gradient(155deg, #ffffff, #f1f5f9);
+    }
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
       padding: 4px 12px;
       border-radius: 999px;
-      margin-bottom: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: var(--accent);
+      margin-bottom: 14px;
+    }
+    .dot-pulse {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
     }
     .hero h1 {
-      margin: 0 0 12px;
-      font-size: 32px;
-      line-height: 1.25;
-      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+      font-size: clamp(26px, 3vw, 35px);
+      line-height: 1.22;
+      font-weight: 800;
+      letter-spacing: -0.025em;
     }
-    .hero p {
-      margin: 0 0 20px;
-      color: var(--text-muted);
-      font-size: 16.5px;
-      max-width: 740px;
+    .grad-txt {
+      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent-3));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
     }
-    .hero-cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
-      margin-top: 20px;
+    .hero-sub {
+      color: var(--text-2);
+      margin: 0 0 22px;
+      font-size: 15.5px;
     }
-    .mini-card {
-      background: var(--bg-elev);
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      border: 0;
+      border-radius: 11px;
+      padding: 10px 18px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 8px;
+      box-shadow: 0 8px 22px rgba(14, 165, 233, 0.3);
+      transition: transform 0.14s, box-shadow 0.14s;
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(14, 165, 233, 0.42); text-decoration: none; color: #fff; }
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 13px 15px;
+      border-radius: 11px;
+      padding: 10px 18px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex; align-items: center; gap: 8px;
     }
-    .mini-card strong { display: block; font-size: 14px; margin-bottom: 3px; color: var(--text); }
-    .mini-card span { font-size: 13px; color: var(--text-muted); }
+    .btn-ghost:hover { border-color: var(--border-hi); color: var(--accent); text-decoration: none; }
 
-    section.doc-sec {
-      margin-bottom: 48px;
-      scroll-margin-top: 84px;
-    }
-    section.doc-sec h2 {
-      font-size: 24px;
-      margin: 0 0 12px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
+    .install-bar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: space-between;
+      background: var(--code-bg);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: #e2e8f0;
+      direction: ltr;
     }
-    .step-badge {
+    .install-bar span { color: #38bdf8; margin-right: 8px; }
+
+    /* Interactive Simulated App Window in Hero */
+    .demo-win {
+      background: #0a0f1c;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55);
+      direction: ltr;
+      text-align: left;
+      color: #e2e8f0;
+    }
+    .demo-titlebar {
+      height: 36px;
+      background: #121a2d;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .win-dots { display: flex; gap: 6px; }
+    .win-dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+    .demo-tabs {
+      display: flex;
+      background: #0e1526;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 4px 8px 0;
+      gap: 4px;
+    }
+    .demo-tab {
+      background: transparent;
+      border: 0;
+      color: #94a3b8;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      padding: 6px 11px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .demo-tab.active { color: #38bdf8; border-bottom-color: #38bdf8; font-weight: 600; }
+    .demo-pane { padding: 14px; font-size: 12.5px; min-height: 222px; }
+    .demo-pane.hidden { display: none; }
+    .demo-ui-card {
+      background: #141e33;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .demo-btn-row { display: flex; gap: 8px; margin: 10px 0; }
+    .demo-sim-btn {
+      background: #0ea5e9; color: #fff; border: 0; border-radius: 7px;
+      padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .demo-sim-btn.alt { background: #1e293b; border: 1px solid #334155; }
+    .demo-log {
+      margin-top: 8px;
+      background: #070b14;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: #7dd3fc;
+      min-height: 54px;
+    }
+
+    /* Feature Bento Strip */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 48px;
+    }
+    .bento-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 18px;
+      box-shadow: var(--card-shadow);
+      transition: border-color 0.16s, transform 0.16s;
+    }
+    .bento-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .bento-ic {
+      width: 36px; height: 36px;
+      border-radius: 9px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      display: grid; place-items: center;
+      margin-bottom: 11px;
+    }
+    .bento-card h3 { margin: 0 0 5px; font-size: 15.5px; }
+    .bento-card p { margin: 0; font-size: 13.5px; color: var(--text-2); }
+
+    /* Sections */
+    section.doc-sec {
+      margin-bottom: 54px;
+      scroll-margin-top: 84px;
+    }
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sec-badge {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #fff;
-      font-size: 12.5px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
       font-weight: 700;
-      padding: 2px 9px;
+      padding: 3px 10px;
       border-radius: 8px;
       direction: ltr;
     }
-    h3 { font-size: 18px; margin: 24px 0 8px; }
-    p { margin: 0 0 14px; }
+    .sec-head h2 { margin: 0; font-size: 24px; letter-spacing: -0.015em; }
+    h3 { font-size: 17.5px; margin: 24px 0 10px; }
+    p { margin: 0 0 14px; color: var(--text); }
 
     /* Callouts */
     .callout {
-      border-radius: 12px;
-      padding: 14px 16px;
-      margin: 16px 0;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-inline-start-width: 4px;
-      background: var(--bg-card);
+      border-inline-start: 4px solid var(--accent);
+      border-radius: var(--r-md);
+      padding: 14px 18px;
+      margin: 18px 0;
     }
     .callout.tip { border-inline-start-color: var(--ok); }
     .callout.warn { border-inline-start-color: var(--warn); }
-    .callout.sec { border-inline-start-color: var(--accent); }
-    .callout-title { font-weight: 700; margin-bottom: 4px; display: block; font-size: 14.5px; }
+    .callout.danger { border-inline-start-color: var(--danger); }
+    .callout-title { display: block; font-weight: 700; margin-bottom: 4px; font-size: 14.5px; }
 
-    /* Code blocks */
-    .code-wrap {
-      position: relative;
-      margin: 14px 0 20px;
-      border-radius: var(--radius);
+    /* Code Blocks with Token Highlighting */
+    .code-card {
+      margin: 14px 0 22px;
+      border-radius: var(--r-md);
       overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--bg-code);
-      box-shadow: var(--shadow);
+      background: var(--code-bg);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      box-shadow: var(--card-shadow);
       direction: ltr;
       text-align: left;
     }
-    .code-head {
+    .code-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 8px 14px;
-      background: rgba(255, 255, 255, 0.04);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       font-family: 'JetBrains Mono', monospace;
       font-size: 12px;
       color: #94a3b8;
     }
+    .code-lang-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+    }
+    .code-lang-dot { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; }
     .copy-btn {
-      background: rgba(56, 189, 248, 0.14);
+      background: rgba(56, 189, 248, 0.13);
       color: #38bdf8;
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      border: 1px solid rgba(56, 189, 248, 0.3);
       border-radius: 7px;
       padding: 3px 10px;
       font-family: inherit;
@@ -324,308 +600,556 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .copy-btn:hover { background: rgba(56, 189, 248, 0.25); }
-    pre {
+    .copy-btn:hover { background: rgba(56, 189, 248, 0.24); }
+    pre.code-body {
       margin: 0;
-      padding: 16px;
+      padding: 16px 18px;
       overflow-x: auto;
       font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
-      font-size: 13.5px;
-      line-height: 1.6;
+      font-size: 13.3px;
+      line-height: 1.65;
       color: #e2e8f0;
+      tab-size: 4;
+    }
+    .tok-kw  { color: #c084fc; font-weight: 600; }
+    .tok-str { color: #86efac; }
+    .tok-num { color: #fbbf24; }
+    .tok-com { color: #64748b; font-style: italic; }
+    .tok-fn  { color: #38bdf8; }
+    .tok-bi  { color: #f472b6; }
+
+    /* OS Tabs */
+    .tabs-bar {
+      display: inline-flex;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 14px;
+    }
+    .os-tab {
+      background: transparent;
+      color: var(--text-2);
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .os-tab.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    }
+    .os-panel { display: none; }
+    .os-panel.active { display: block; }
+
+    /* Line-by-Line Walkthrough */
+    .step-list { display: grid; gap: 10px; margin: 14px 0 22px; }
+    .step-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 14px;
+    }
+    .step-n {
+      width: 26px; height: 26px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      font-size: 13px;
+      display: grid; place-items: center;
+      flex-shrink: 0;
+      margin-top: 2px;
     }
 
     /* Tables */
     .table-wrap {
       overflow-x: auto;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--r-md);
       margin: 14px 0 22px;
-      background: var(--bg-card);
+      box-shadow: var(--card-shadow);
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
     th, td {
       padding: 11px 14px;
       border-bottom: 1px solid var(--border);
-      vertical-align: top;
       text-align: start;
+      vertical-align: top;
     }
-    th {
-      background: rgba(56, 189, 248, 0.07);
-      font-weight: 700;
-      color: var(--text);
-    }
+    th { background: rgba(56, 189, 248, 0.06); font-weight: 700; }
     tr:last-child td { border-bottom: none; }
 
-    .badge-ok { color: var(--ok); font-weight: 700; }
-    .badge-warn { color: var(--warn); font-weight: 700; }
-    .badge-no { color: var(--danger); font-weight: 700; }
+    .ok-tag { color: var(--ok); font-weight: 700; }
+    .no-tag { color: var(--danger); font-weight: 700; }
 
-    /* Architecture diagram */
-    .arch-diagram {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      margin: 18px 0;
-      overflow-x: auto;
-    }
-    .arch-grid {
+    /* Architecture Flow */
+    .arch-flow {
       display: grid;
-      grid-template-columns: repeat(3, minmax(180px, 1fr));
+      grid-template-columns: repeat(3, 1fr);
       gap: 14px;
-      align-items: stretch;
+      margin: 18px 0 22px;
     }
-    .arch-box {
-      background: var(--bg-elev);
+    .arch-node {
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      text-align: center;
+      border-radius: var(--r-md);
+      padding: 16px;
+      position: relative;
     }
-    .arch-box h4 { margin: 0 0 6px; color: var(--accent); font-size: 15px; }
-    .arch-box p { margin: 0; font-size: 13px; color: var(--text-muted); }
+    .arch-node strong { display: block; color: var(--accent); margin-bottom: 5px; font-size: 15px; }
+    .arch-node p { margin: 0; font-size: 13.2px; color: var(--text-2); }
+
+    /* Gallery + Lightbox */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 18px;
+      margin: 16px 0 22px;
+    }
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 14px;
+      box-shadow: var(--card-shadow);
+      cursor: zoom-in;
+      transition: border-color 0.16s, transform 0.16s;
+    }
+    .shot-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .shot-card img {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: block;
+      margin-bottom: 12px;
+    }
+    .shot-card strong { display: block; margin-bottom: 4px; }
+    .shot-card span { font-size: 13.2px; color: var(--text-2); display: block; }
+
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 6, 14, 0.88);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 120;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: min(1040px, 94vw);
+      max-height: 84vh;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Interactive API Explorer */
+    .api-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin: 14px 0 16px;
+    }
+    .api-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .api-pill {
+      background: var(--surface);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-family: inherit;
+      font-size: 12.8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .api-pill.active, .api-pill:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .api-filter-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      min-width: 220px;
+      outline: none;
+    }
+    .api-filter-input:focus { border-color: var(--accent); }
+    .ret-badge {
+      display: inline-block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: rgba(129, 140, 248, 0.14);
+      color: var(--accent-2);
+      direction: ltr;
+    }
 
     footer {
       border-top: 1px solid var(--border);
-      padding-top: 22px;
-      margin-top: 48px;
-      color: var(--text-muted);
+      padding-top: 24px;
+      margin-top: 56px;
+      color: var(--text-2);
       font-size: 13.5px;
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 12px;
     }
 
-    @media (max-width: 920px) {
-      .menu-toggle { display: inline-flex; }
+    @media (max-width: 1180px) {
+      .toc-col { display: none; }
+    }
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; padding: 24px; }
+      .mob-menu-btn { display: inline-flex; }
       .sidebar {
         transform: translateX(100%);
         transition: transform 0.2s ease;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
       }
       html[dir="ltr"] .sidebar { transform: translateX(-100%); }
       .sidebar.open { transform: translateX(0) !important; }
-      .main { margin-inline-start: 0; padding: 24px 18px 60px; }
-      .arch-grid { grid-template-columns: 1fr; }
+      .content-stage { margin-inline-start: 0; padding: 24px 18px 70px; }
+      .arch-flow { grid-template-columns: 1fr; }
+      .top-search { display: none; }
     }
   </style>
 </head>
 <body>
 
 <header class="topbar">
-  <div class="brand">
-    <div class="brand-badge">Z</div>
+  <a href="#top" class="brand">
+    <span class="brand-icon" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="3"/>
+        <path d="M3 9h18"/>
+        <path d="M8 14l2.5 2L16 12"/>
+      </svg>
+    </span>
     <span>Zera WebView</span>
-    <span class="pill-ver">v1.0 • Docs</span>
+    <span class="ver-pill">v1.1.0</span>
+  </a>
+
+  <div class="top-search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+    </svg>
+    <input id="globalSearch" type="search" oninput="handleSearch(this.value)" placeholder="ابحث في التوثيق والـ API... / Search docs &amp; API..." />
+    <span class="kbd-hint">/</span>
   </div>
-  <div class="topbar-actions">
-    <button class="btn-ctl" id="langBtn" type="button" onclick="toggleLang()">
+
+  <div class="top-actions">
+    <button class="icon-btn" type="button" onclick="toggleLang()" title="Switch Language">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
       <span class="ar">English</span>
       <span class="en">العربية</span>
     </button>
-    <button class="btn-ctl" id="themeBtn" type="button" onclick="toggleTheme()">
-      <span class="ar">الوضع الفاتح / الداكن</span>
+    <button class="icon-btn" type="button" onclick="toggleTheme()" title="Toggle Theme">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <span class="ar">المظهر</span>
       <span class="en">Theme</span>
     </button>
-    <button class="btn-ctl menu-toggle" type="button" onclick="toggleMenu()">☰</button>
+    <a class="icon-btn" href="https://github.com/zera-language/packages/tree/main/webview" target="_blank" rel="noreferrer">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+      <span>GitHub</span>
+    </a>
+    <button class="icon-btn mob-menu-btn" type="button" onclick="toggleMobileSidebar()" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+    </button>
   </div>
 </header>
 
-<div class="layout">
+<div class="shell" id="top">
   <aside class="sidebar" id="sidebar">
-    <input class="search-box" id="navSearch" type="search" oninput="filterNav(this.value)" placeholder="ابحث في الدروس / Search docs..." />
-
     <div class="nav-group">
-      <div class="nav-title"><span class="ar">البداية السريعة</span><span class="en">Getting Started</span></div>
-      <a class="nav-link" href="#intro"><span class="ar">01. ما هي المكتبة والتثبيت</span><span class="en">01. Overview &amp; Install</span></a>
-      <a class="nav-link" href="#first-app"><span class="ar">02. أول تطبيق في 10 أسطر</span><span class="en">02. First App in 10 Lines</span></a>
-      <a class="nav-link" href="#window-opts"><span class="ar">03. إعدادات النافذة والمظهر</span><span class="en">03. Window Options</span></a>
-      <a class="nav-link" href="#loading"><span class="ar">04. عرض HTML والملفات والمجلدات</span><span class="en">04. Loading UI Content</span></a>
+      <div class="nav-label"><span class="ar">البداية للمبتدئين</span><span class="en">Start Here</span></div>
+      <a class="nav-item active" href="#install"><span class="nav-num">01</span><span class="ar">التثبيت ومتطلبات الأنظمة</span><span class="en">Install &amp; OS Setup</span></a>
+      <a class="nav-item" href="#first-app"><span class="nav-num">02</span><span class="ar">أول نافذة خطوة بخطوة</span><span class="en">First Window Tutorial</span></a>
+      <a class="nav-item" href="#options"><span class="nav-num">03</span><span class="ar">خيارات النافذة والمظهر</span><span class="en">Window Options</span></a>
+      <a class="nav-item" href="#content"><span class="nav-num">04</span><span class="ar">تحميل HTML والملفات</span><span class="en">Loading Content</span></a>
     </div>
 
     <div class="nav-group">
-      <div class="nav-title"><span class="ar">التواصل والميزات</span><span class="en">IPC &amp; Features</span></div>
-      <a class="nav-link" href="#ipc"><span class="ar">05. التواصل بين زيرا وجافاسكربت</span><span class="en">05. Zera ↔ JS Bridge</span></a>
-      <a class="nav-link" href="#frameless"><span class="ar">06. شريط عنوان مخصص (Frameless)</span><span class="en">06. Custom Frameless UI</span></a>
-      <a class="nav-link" href="#requests"><span class="ar">07. اعتراض الطلبات (onRequest)</span><span class="en">07. Request Interception</span></a>
-      <a class="nav-link" href="#os-ui"><span class="ar">08. القوائم والأيقونة والحوارات</span><span class="en">08. Menus, Tray &amp; Dialogs</span></a>
+      <div class="nav-label"><span class="ar">بناء تطبيق متكامل</span><span class="en">Interactive Features</span></div>
+      <a class="nav-item" href="#ipc"><span class="nav-num">05</span><span class="ar">التواصل Zera ↔ JS</span><span class="en">Two-Way IPC Bridge</span></a>
+      <a class="nav-item" href="#frameless"><span class="nav-num">06</span><span class="ar">واجهة مخصصة Frameless</span><span class="en">Frameless &amp; Custom UI</span></a>
+      <a class="nav-item" href="#requests"><span class="nav-num">07</span><span class="ar">اعتراض الطلبات onRequest</span><span class="en">Request Interception</span></a>
+      <a class="nav-item" href="#os-ui"><span class="nav-num">08</span><span class="ar">القوائم والأيقونة والحوارات</span><span class="en">Menus, Tray &amp; Dialogs</span></a>
+      <a class="nav-item" href="#gallery"><span class="nav-num">09</span><span class="ar">أمثلة حية ولقطات شاشة</span><span class="en">Examples &amp; Gallery</span></a>
     </div>
 
     <div class="nav-group">
-      <div class="nav-title"><span class="ar">الأمان والمرجع</span><span class="en">Security &amp; Reference</span></div>
-      <a class="nav-link" href="#security"><span class="ar">09. الأمان والحماية (مهم جداً)</span><span class="en">09. Security Best Practices</span></a>
-      <a class="nav-link" href="#platforms"><span class="ar">10. دعم الأنظمة والمرجع السريع</span><span class="en">10. Platforms &amp; API Ref</span></a>
+      <div class="nav-label"><span class="ar">الأمان والمرجع</span><span class="en">Security &amp; Reference</span></div>
+      <a class="nav-item" href="#security"><span class="nav-num">10</span><span class="ar">الحماية والعزل الأمني</span><span class="en">Security Architecture</span></a>
+      <a class="nav-item" href="#platforms"><span class="nav-num">11</span><span class="ar">مصفوفة المنصات</span><span class="en">Platform Parity Matrix</span></a>
+      <a class="nav-item" href="#api"><span class="nav-num">12</span><span class="ar">مستكشف الدوال (API)</span><span class="en">API Explorer</span></a>
     </div>
   </aside>
 
-  <main class="main">
-    <div class="hero">
-      <span class="hero-eyebrow"><span class="ar">دليل المبتدئين الشامل • ثنائي اللغة</span><span class="en">Complete Beginner Guide • Bilingual</span></span>
-      <h1>
-        <span class="ar">ابنِ تطبيقات سطح مكتب حديثة بلغة Zera + HTML/CSS/JS</span>
-        <span class="en">Build Modern Desktop Apps with Zera + HTML/CSS/JS</span>
-      </h1>
-      <p>
-        <span class="ar">مكتبة <code>webview</code> تتيح لك كتابة منطق البرنامج وقواعد البيانات والملفات بلغة <strong>Zera</strong>، وتصميم الواجهة الرسومية بتقنيات الويب (HTML وCSS وJavaScript) فوق متصفح النظام الأصلي بدون تحميل متصفح ضخم، ومع دعم أصيل لـ <code>async / await</code> وجدار حماية مدمج.</span>
-        <span class="en">The <code>webview</code> package lets you write application logic, file I/O, and system workflows in <strong>Zera</strong> while building rich user interfaces in HTML, CSS, and JavaScript on top of your OS native browser engine — with built-in <code>async / await</code> event-loop integration and strict security hardening.</span>
-      </p>
-      <div class="hero-cards">
-        <div class="mini-card">
-          <strong><span class="ar">خفيف وسريع</span><span class="en">Lightweight</span></strong>
-          <span><span class="ar">يستخدم WebView2 / WebKit بالنظام</span><span class="en">Uses native OS WebView engine</span></span>
-        </div>
-        <div class="mini-card">
-          <strong><span class="ar">متزامن مع asyncio</span><span class="en">Native Async</span></strong>
-          <span><span class="ar">تجميد صفر للواجهة مع await</span><span class="en">Zero UI freeze with await</span></span>
-        </div>
-        <div class="mini-card">
-          <strong><span class="ar">حماية مدمجة</span><span class="en">Secure by Design</span></strong>
-          <span><span class="ar">sandbox وtrustedOrigins وCRLF</span><span class="en">sandbox, trustedOrigins &amp; safe headers</span></span>
-        </div>
-      </div>
-    </div>
+  <div class="content-stage">
+    <main class="main-col">
 
-    <!-- 01 -->
-    <section class="doc-sec" id="intro">
-      <h2><span class="step-badge">01</span> <span class="ar">كيف تعمل المكتبة؟ والتثبيت</span><span class="en">How It Works &amp; Installation</span></h2>
-      <p>
-        <span class="ar">تتكون كل نافذة في <code>webview</code> من جزأين يتحدثان مع بعضهما بأمان:</span>
-        <span class="en">Every window in <code>webview</code> connects two layers safely:</span>
-      </p>
-      <div class="arch-diagram">
-        <div class="arch-grid">
-          <div class="arch-box">
-            <h4><span class="ar">واجهة الويب (Frontend)</span><span class="en">Web UI (Frontend)</span></h4>
-            <p><span class="ar">HTML / CSS / JS داخل WebView مع كائن <code>window.zera</code> المجمّد</span><span class="en">HTML / CSS / JS inside WebView with frozen <code>window.zera</code> bridge</span></p>
+      <!-- Hero -->
+      <section class="hero">
+        <div>
+          <span class="hero-tag"><i class="dot-pulse"></i><span class="ar">إطار واجهات سطح المكتب الرسمي للغة Zera</span><span class="en">Official Desktop WebView Framework for Zera</span></span>
+          <h1>
+            <span class="ar">ابنِ تطبيقات سطح مكتب حديثة <span class="grad-txt">بسرعة الويب وقوة Zera</span></span>
+            <span class="en">Build Modern Desktop Apps with <span class="grad-txt">Web UI &amp; Zera Core</span></span>
+          </h1>
+          <p class="hero-sub">
+            <span class="ar">صمّم واجهتك بـ HTML وCSS وJavaScript، واكتب المنطق والملفات والـ <code>async/await</code> بلغة Zera — فوق محرك المتصفح المدمج بالنظام بدون حزم مئات الميجابايت.</span>
+            <span class="en">Craft interfaces in HTML, CSS &amp; JavaScript while writing backend logic, filesystem access, and <code>async/await</code> workflows in Zera — powered by the OS native WebView engine.</span>
+          </p>
+          <div class="hero-cta-row">
+            <a class="btn-primary" href="#first-app">
+              <span class="ar">ابدأ الدرس الأول ←</span>
+              <span class="en">Start Tutorial →</span>
+            </a>
+            <a class="btn-ghost" href="#api">
+              <span class="ar">استكشف الدوال</span>
+              <span class="en">API Explorer</span>
+            </a>
           </div>
-          <div class="arch-box">
-            <h4><span class="ar">النواة والحماية (C++ Core)</span><span class="en">Native C++ Security Gate</span></h4>
-            <p><span class="ar">يفحص الأصل والروابط والترويسات وحجم البيانات قبل التنفيذ</span><span class="en">Validates origins, URL schemes, header safety, and payload bounds</span></p>
-          </div>
-          <div class="arch-box">
-            <h4><span class="ar">خلفية زيرا (Zera Backend)</span><span class="en">Zera VM + Async Loop</span></h4>
-            <p><span class="ar">دوالك في Zera وحلقة <code>asyncio</code>، الملفات، والقواعد المحلية</span><span class="en">Your Zera handlers, <code>asyncio</code> loop, disk I/O, OS menus &amp; dialogs</span></p>
+          <div class="install-bar">
+            <div><span>$</span>zpm install webview</div>
+            <button class="copy-btn" type="button" onclick="copyText('zpm install webview', this)">Copy</button>
           </div>
         </div>
-      </div>
 
-      <h3><span class="ar">التثبيت عبر zpm</span><span class="en">Install with zpm</span></h3>
-      <div class="code-wrap">
-        <div class="code-head"><span>powershell / bash</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>zpm install webview</pre>
-      </div>
-      <div class="callout tip">
-        <span class="callout-title"><span class="ar">متطلبات التشغيل حسب النظام</span><span class="en">System Prerequisites</span></span>
-        <span class="ar"><strong>Windows 10/11:</strong> WebView2 مدمج غالباً مسبقاً. <strong>Linux:</strong> يتطلب حزم التطوير <code>libgtk-3-dev</code> و<code>libwebkit2gtk-4.1-dev</code> (أو <code>4.0</code>). <strong>macOS:</strong> Xcode Command Line Tools (WKWebView مدمج في النظام). أنظمة الهواتف (Android/iOS) غير مدعومة حالياً.</span>
-        <span class="en"><strong>Windows 10/11:</strong> WebView2 is usually preinstalled. <strong>Linux:</strong> Requires <code>libgtk-3-dev</code> and <code>libwebkit2gtk-4.1-dev</code> (or <code>4.0</code>). <strong>macOS:</strong> Requires Xcode Command Line Tools (WKWebView is built-in). Mobile (Android/iOS) is not supported.</span>
-      </div>
-    </section>
-
-    <!-- 02 -->
-    <section class="doc-sec" id="first-app">
-      <h2><span class="step-badge">02</span> <span class="ar">أول نافذة لك في 10 أسطر (خطوة بخطوة)</span><span class="en">Your First Window in 10 Lines</span></h2>
-      <p>
-        <span class="ar">احفظ الكود التالي في ملف باسم <code>hello.zera</code> ثم شغّله بالأمر <code>zera hello.zera</code>.</span>
-        <span class="en">Save the code below as <code>hello.zera</code> and run it with <code>zera hello.zera</code>.</span>
-      </p>
-      <div class="code-wrap">
-        <div class="code-head"><span>hello.zera</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>import webview
+        <!-- Live Interactive Window Mockup -->
+        <div class="demo-win">
+          <div class="demo-titlebar">
+            <div class="win-dots"><i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#22c55e"></i></div>
+            <span>app.zera — WebView2 Preview</span>
+            <span style="color:#38bdf8;font-size:11px">sandbox: On</span>
+          </div>
+          <div class="demo-tabs">
+            <button class="demo-tab active" type="button" onclick="switchDemoTab('ui', this)">Live Preview</button>
+            <button class="demo-tab" type="button" onclick="switchDemoTab('code', this)">main.zera</button>
+          </div>
+          <div class="demo-pane" id="demo-ui">
+            <div class="demo-ui-card">
+              <div style="font-weight:700;font-size:14px;margin-bottom:4px">Interactive Bridge Simulator</div>
+              <div style="font-size:12px;color:#94a3b8">Click to simulate calling a bound Zera <code>async fn</code> from JS:</div>
+              <div class="demo-btn-row">
+                <button class="demo-sim-btn" type="button" onclick="simBridge('save')">await window.saveNote()</button>
+                <button class="demo-sim-btn alt" type="button" onclick="simBridge('eval')">win.eval()</button>
+              </div>
+              <div class="demo-log" id="demoLog">// Ready: window.zera frozen &amp; iframe-isolated</div>
+            </div>
+          </div>
+          <div class="demo-pane hidden" id="demo-code" style="padding:0">
+            <pre class="code-body" data-lang="zera" style="font-size:12px;padding:14px">import webview
 import asyncio
 
 async fn main():
-    # 1. Create and show a desktop window
+    let win = new webview.Window({
+        "title": "Demo", "darkMode": True, "sandbox": True
+    })
+    win.bind("saveNote", async fn(txt):
+        await asyncio.sleep(20)
+        return { "saved": True }
+    end)
+    await win.runAsync()
+end</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Value Bento -->
+      <div class="bento">
+        <div class="bento-card">
+          <div class="bento-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+          <h3><span class="ar">تكامل أصلي مع asyncio</span><span class="en">Native Async Event Loop</span></h3>
+          <p><span class="ar">لا تجميد للواجهة أبداً؛ تعمل النافذة و<code>await</code> داخل حلقة أحداث واحدة متعاونة.</span><span class="en">UI messages and coroutines share one cooperative loop via <code>await win.runAsync()</code>.</span></p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <h3><span class="ar">جدار حماية متعدد الطبقات</span><span class="en">Defense-in-Depth Security</span></h3>
+          <p><span class="ar">عزل <code>iframe</code> افتراضي، فحص أصول <code>trustedOrigins</code>، ومنع حقن الترويسات.</span><span class="en">Default iframe isolation, origin allowlists, CRLF filtering, and sandbox locks.</span></p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+          <h3><span class="ar">نواة معيارية لـ 3 أنظمة</span><span class="en">Modular Desktop Backends</span></h3>
+          <p><span class="ar">تستخدم WebView2 (Windows)، وGTK3/WebKitGTK (Linux)، وCocoa/WKWebView (macOS).</span><span class="en">Dedicated C++/ObjC++ backends for WebView2, WebKitGTK, and WKWebView.</span></p>
+        </div>
+      </div>
+
+      <!-- 01 Install -->
+      <section class="doc-sec" id="install">
+        <div class="sec-head"><span class="sec-badge">01</span><h2><span class="ar">التثبيت ومتطلبات التشغيل حسب نظامك</span><span class="en">Installation &amp; OS Prerequisites</span></h2></div>
+        <p><span class="ar">تعمل المكتبة على أنظمة سطح المكتب الثلاثة باستخدام محرك المتصفح الأصلي للنظام (ولا تدعم الهواتف حالياً). اختر نظامك لعرض خطوات التحضير:</span><span class="en"><code>webview</code> targets Windows, Linux, and macOS desktop systems using each OS's built-in browser engine (mobile Android/iOS is not supported). Select your OS below:</span></p>
+
+        <div class="tabs-bar">
+          <button class="os-tab active" type="button" onclick="switchOs('win', this)">Windows</button>
+          <button class="os-tab" type="button" onclick="switchOs('lin', this)">Linux</button>
+          <button class="os-tab" type="button" onclick="switchOs('mac', this)">macOS</button>
+        </div>
+
+        <div class="os-panel active" id="os-win">
+          <div class="code-card">
+            <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>powershell — Output: _webview.dll</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+            <pre class="code-body" data-lang="bash"># WebView2 Runtime is built into Windows 10/11
+# Compiler needed for native install: MinGW-w64 g++ &amp; make
+zpm install webview</pre>
+          </div>
+        </div>
+        <div class="os-panel" id="os-lin">
+          <div class="code-card">
+            <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>bash — Output: _webview.so</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+            <pre class="code-body" data-lang="bash"># Debian / Ubuntu prerequisites:
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+# Then install via Zera Package Manager:
+zpm install webview</pre>
+          </div>
+        </div>
+        <div class="os-panel" id="os-mac">
+          <div class="code-card">
+            <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>zsh — Output: _webview.dylib</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+            <pre class="code-body" data-lang="bash"># Install Xcode Command Line Tools (WKWebView &amp; Cocoa included in macOS):
+xcode-select --install
+
+# Then install via Zera Package Manager:
+zpm install webview</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 First App -->
+      <section class="doc-sec" id="first-app">
+        <div class="sec-head"><span class="sec-badge">02</span><h2><span class="ar">أول تطبيق سطح مكتب في 10 أسطر (شرح للمبتدئين)</span><span class="en">Your First Desktop App (Line-by-Line)</span></h2></div>
+        <p><span class="ar">أنشئ ملفاً باسم <code>hello.zera</code> وضع فيه الكود التالي، ثم شغّله بالأمر <code>zera hello.zera</code>:</span><span class="en">Create a file named <code>hello.zera</code> with the code below and run <code>zera hello.zera</code>:</span></p>
+
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>hello.zera</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="zera">import webview
+import asyncio
+
+async fn main():
     let win = new webview.Window({
         "title": "My First Zera App",
-        "width": 720,
+        "width": 760,
         "height": 480,
         "darkMode": True,
-        "html": "&lt;h1 style='font-family:sans-serif;text-align:center;margin-top:80px'&gt;Hello from Zera!&lt;/h1&gt;"
+        "html": "&lt;h1 style='font-family:sans-serif;text-align:center;margin-top:90px'&gt;Hello from Zera!&lt;/h1&gt;"
     })
 
-    # 2. Wait asynchronously until the user closes the window
+    # Keeps the window alive without blocking async background work
     await win.runAsync()
 end
 
 asyncio.run(main())</pre>
-      </div>
-      <div class="callout warn">
-        <span class="callout-title"><span class="ar">لماذا نستخدم <code>await win.runAsync()</code> بدلاً من <code>win.run()</code>؟</span><span class="en">Why use <code>await win.runAsync()</code> instead of <code>win.run()</code>?</span></span>
-        <span class="ar">الدالة <code>await win.runAsync()</code> تسمح للنافذة بالبقاء مفتوحة بينما تستمر بقية المهام غير المتزامنة (مثل المؤقتات أو الشبكة أو مراقبة المجلدات) بالعمل بسلاسة داخل نفس حلقة <code>asyncio</code>.</span>
-        <span class="en"><code>await win.runAsync()</code> keeps the window alive cooperatively inside Zera's <code>asyncio</code> event loop so background timers, async callbacks, and file watchers continue running without freezing the UI.</span>
-      </div>
-    </section>
+        </div>
 
-    <!-- 03 -->
-    <section class="doc-sec" id="window-opts">
-      <h2><span class="step-badge">03</span> <span class="ar">أهم إعدادات النافذة عند الإنشاء</span><span class="en">Window Constructor Options</span></h2>
-      <p>
-        <span class="ar">يمكنك تمرير خريطة إعدادات عند استدعاء <code>new webview.Window({ ... })</code> أو تعديلها لاحقاً عبر دوال مثل <code>win.setTitle(...)</code>:</span>
-        <span class="en">Pass a Map of options to <code>new webview.Window({ ... })</code> or update most properties dynamically later:</span>
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th><span class="ar">الخيار</span><span class="en">Option</span></th>
-              <th><span class="ar">النوع / الافتراضي</span><span class="en">Type / Default</span></th>
-              <th><span class="ar">الوظيفة للمبتدئين</span><span class="en">What It Does</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>title</code></td><td>String (<code>"Zera App"</code>)</td><td><span class="ar">عنوان شريط النافذة العلوي</span><span class="en">Text displayed in the window title bar</span></td></tr>
-            <tr><td><code>width</code>, <code>height</code></td><td>Int (<code>960</code>, <code>640</code>)</td><td><span class="ar">الأبعاد الابتدائية بالبكسل</span><span class="en">Initial window dimensions in pixels</span></td></tr>
-            <tr><td><code>minWidth</code>, <code>maxWidth</code></td><td>Int (<code>0</code>)</td><td><span class="ar">أدنى وأقصى عرض مسموح (ومثلهما للارتفاع)</span><span class="en">Minimum / maximum resize bounds (same for Height)</span></td></tr>
-            <tr><td><code>darkMode</code></td><td>Bool (<code>False</code>)</td><td><span class="ar">تلوين شريط العنوان بالوضع الداكن</span><span class="en">Enables native dark titlebar theme</span></td></tr>
-            <tr><td><code>frameless</code></td><td>Bool (<code>False</code>)</td><td><span class="ar">إخفاء إطار النظام لصناعة شريط مخصص</span><span class="en">Removes OS titlebar for custom HTML chrome</span></td></tr>
-            <tr><td><code>resizable</code></td><td>Bool (<code>True</code>)</td><td><span class="ar">السماح للمستخدم بتغيير حجم النافذة</span><span class="en">Allow user resizing (and Windows Aero Snap)</span></td></tr>
-            <tr><td><code>visible</code></td><td>Bool (<code>True</code>)</td><td><span class="ar">إظهار النافذة فوراً أو إبقائها مخفية للتحضير</span><span class="en">Show immediately or keep hidden while preparing UI</span></td></tr>
-            <tr><td><code>center</code> / <code>x</code>, <code>y</code></td><td>Bool (<code>True</code>) / Int</td><td><span class="ar">توسيط النافذة تلقائياً أو تحديد موقعها</span><span class="en">Auto-center on monitor or set explicit coordinates</span></td></tr>
-            <tr><td><code>debug</code></td><td>Bool (<code>False</code>)</td><td><span class="ar">تفعيل أدوات المطور DevTools (يُعطل تلقائياً في sandbox)</span><span class="en">Enable DevTools (forced off when <code>sandbox: True</code>)</span></td></tr>
-            <tr><td><code>sandbox</code></td><td>Bool (<code>False</code>)</td><td><span class="ar">وضع الحماية المشدد (يعزل الصفحة والأذونات والملفات)</span><span class="en">Hardened sandbox (locks permissions, devtools, local files)</span></td></tr>
-            <tr><td><code>html</code> / <code>file</code> / <code>url</code></td><td>String</td><td><span class="ar">المحتوى الابتدائي (نص HTML أو ملف محلي أو رابط)</span><span class="en">Initial content: inline HTML string, file path, or URL</span></td></tr>
-            <tr><td><code>css</code>, <code>bind</code>, <code>serve</code></td><td>String / Map</td><td><span class="ar">تطبيق CSS ابتدائي، ربط دوال زيرا، أو خدمة مجلد</span><span class="en">Declarative startup CSS, bound Zera handlers, or folder server</span></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+        <div class="step-list">
+          <div class="step-row">
+            <span class="step-n">1</span>
+            <div><strong><code>import webview</code> &amp; <code>import asyncio</code>:</strong> <span class="ar">استيراد مكتبة النوافذ ومكتبة المهام غير المتزامنة المسؤولة عن تشغيل حلقة الأحداث.</span><span class="en">Loads the WebView UI package and Zera's cooperative async runtime.</span></div>
+          </div>
+          <div class="step-row">
+            <span class="step-n">2</span>
+            <div><strong><code>new webview.Window({ ... })</code>:</strong> <span class="ar">ينشئ نافذة نظام أصلية ويطبّق العنوان والأبعاد والوضع الداكن ومحتوى HTML فوراً.</span><span class="en">Allocates a native OS window and applies title, size, dark chrome, and initial HTML.</span></div>
+          </div>
+          <div class="step-row">
+            <span class="step-n">3</span>
+            <div><strong><code>await win.runAsync()</code>:</strong> <span class="ar">ينتظر إغلاق النافذة بسلاسة دون تجميد المؤقتات أو عمليات الشبكة أو قراءة الملفات.</span><span class="en">Suspends cleanly until the window closes while other async tasks stay responsive.</span></div>
+          </div>
+        </div>
+      </section>
 
-    <!-- 04 -->
-    <section class="doc-sec" id="loading">
-      <h2><span class="step-badge">04</span> <span class="ar">طرق تحميل الواجهة (HTML، ملف، أو مجلد كامل)</span><span class="en">Loading Content: Inline HTML, File, or Folder</span></h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th><span class="ar">الطريقة</span><span class="en">Method</span></th>
-              <th><span class="ar">متى تستخدمها؟</span><span class="en">When to Use</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>win.setHtml(html)</code></td><td><span class="ar">للتطبيقات السريعة أو الصفحات المولدة ديناميكياً في الكود.</span><span class="en">Quick tools or HTML templates generated directly inside Zera.</span></td></tr>
-            <tr><td><code>win.loadFile("ui/index.html")</code></td><td><span class="ar">لفتح ملف HTML منفرد من القرص (يتأكد أن الملف موجود ويرفض في sandbox إلا عند السماح).</span><span class="en">Opening a single local HTML file (verified to exist; blocked in strict sandbox by default).</span></td></tr>
-            <tr><td><code>win.serveFolder("app.local", "./ui")</code></td><td><span class="ar">لمشاريع الواجهات الكاملة (CSS/JS/صور)؛ بعدها افتح <code>win.navigate("https://app.local/index.html")</code> بدون خادم HTTP خارجي.</span><span class="en">Full multi-asset web UIs (Vite/React/CSS/images) via virtual origin without running an HTTP server (Windows WebView2).</span></td></tr>
-            <tr><td><code>win.injectCss(css)</code></td><td><span class="ar">لحقن تنسيق CSS إضافي في أي صفحة مفتوحة.</span><span class="en">Dynamically append custom CSS styles into the active page.</span></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <!-- 03 Options -->
+      <section class="doc-sec" id="options">
+        <div class="sec-head"><span class="sec-badge">03</span><h2><span class="ar">إعدادات إنشاء النافذة والمظهر</span><span class="en">Window Constructor Options</span></h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span class="ar">المفتاح</span><span class="en">Key</span></th>
+                <th><span class="ar">النوع والافتراضي</span><span class="en">Type / Default</span></th>
+                <th><span class="ar">الوصف</span><span class="en">Purpose</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>title</code></td><td>String <code>"Zera App"</code></td><td><span class="ar">عنوان شريط النافذة العلوي</span><span class="en">Window title bar text</span></td></tr>
+              <tr><td><code>width</code>, <code>height</code></td><td>Int <code>960</code>, <code>640</code></td><td><span class="ar">الأبعاد الافتراضية بالبكسل</span><span class="en">Initial client dimensions</span></td></tr>
+              <tr><td><code>minWidth</code>, <code>maxWidth</code></td><td>Int <code>0</code></td><td><span class="ar">أدنى/أقصى عرض (ومثلهما <code>minHeight</code>, <code>maxHeight</code>)</span><span class="en">Resize limits (paired with Height bounds)</span></td></tr>
+              <tr><td><code>darkMode</code></td><td>Bool <code>False</code></td><td><span class="ar">تفعيل شريط العنوان الداكن الأصلي بالنظام</span><span class="en">Native OS dark frame styling</span></td></tr>
+              <tr><td><code>frameless</code></td><td>Bool <code>False</code></td><td><span class="ar">إخفاء إطار النظام لبناء شريط عنوان HTML مخصص</span><span class="en">Borderless window with Edge Resize &amp; Aero Snap on Windows</span></td></tr>
+              <tr><td><code>resizable</code></td><td>Bool <code>True</code></td><td><span class="ar">السماح بتغيير حجم النافذة</span><span class="en">Allows user dragging window borders</span></td></tr>
+              <tr><td><code>visible</code> / <code>center</code></td><td>Bool <code>True</code></td><td><span class="ar">إظهار فوري وتوسيط على الشاشة (أو تحديد <code>x</code> و<code>y</code>)</span><span class="en">Show on creation &amp; auto-center (or explicit <code>x</code>/<code>y</code>)</span></td></tr>
+              <tr><td><code>opacity</code> / <code>background</code></td><td>Float / Map</td><td><span class="ar">شفافية النافذة (0..1) ولون خلفية قبل التحميل <code>{r,g,b,a}</code></span><span class="en">Window opacity (0.0–1.0) &amp; initial RGBA surface color</span></td></tr>
+              <tr><td><code>debug</code></td><td>Bool <code>False</code></td><td><span class="ar">فتح أدوات المطور (يُعطل قسراً عند تفعيل <code>sandbox</code>)</span><span class="en">Enable DevTools (forced disabled if <code>sandbox: True</code>)</span></td></tr>
+              <tr><td><code>sandbox</code> / <code>blockExternal</code></td><td>Bool <code>False</code></td><td><span class="ar">تفعيل العزل الأمني ومنع الروابط الخارجية</span><span class="en">Strict permission lock, file/data guard &amp; offline local confinement</span></td></tr>
+              <tr><td><code>allowFileNavigation</code></td><td>Bool <code>!sandbox</code></td><td><span class="ar">السماح أو منع فتح روابط <code>file://</code> و<code>loadFile</code></span><span class="en">Controls <code>file://</code> &amp; <code>loadFile()</code> access</span></td></tr>
+              <tr><td><code>allowSubframeIpc</code></td><td>Bool <code>False</code></td><td><span class="ar">افتراضياً يُمنع أي <code>&lt;iframe&gt;</code> من الوصول لدوال Zera</span><span class="en">Subframes stay isolated from Zera IPC by default</span></td></tr>
+              <tr><td><code>html</code> / <code>file</code> / <code>url</code> / <code>css</code> / <code>bind</code></td><td>Various</td><td><span class="ar">تهيئة فورية للمحتوى والتنسيق والدوال عند الإنشاء</span><span class="en">Declarative startup HTML, file, URL, CSS, and bound functions</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-    <!-- 05 -->
-    <section class="doc-sec" id="ipc">
-      <h2><span class="step-badge">05</span> <span class="ar">التواصل بين Zera وJavaScript (القلب الحقيقي)</span><span class="en">Two-Way Communication (Zera ↔ JavaScript)</span></h2>
-      <p>
-        <span class="ar">هذا أهم جزء لأي تطبيق حقيقي: كيف ينقر المستخدم زراً في HTML فتستجيب دالة في Zera (متزامنة أو <code>async</code>) وتُعيد النتيجة فوراً إلى JavaScript؟</span>
-        <span class="en">Here is how a button click in HTML invokes a sync or <code>async</code> function in Zera and gets a Promise result cleanly back in JavaScript:</span>
-      </p>
-      <div class="code-wrap">
-        <div class="code-head"><span>ipc_counter.zera</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>import webview
+      <!-- 04 Content -->
+      <section class="doc-sec" id="content">
+        <div class="sec-head"><span class="sec-badge">04</span><h2><span class="ar">طرق عرض المحتوى (HTML، ملف محلي، أو مجلد تطبيق)</span><span class="en">Loading Content: HTML, Disk File, or Asset Folder</span></h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th><span class="ar">الأسلوب</span><span class="en">API</span></th><th><span class="ar">أفضل حالة استخدام</span><span class="en">Best Use Case</span></th></tr></thead>
+            <tbody>
+              <tr><td><code>win.setHtml(html)</code></td><td><span class="ar">مثالي للنصوص المولدة في الكود وصفحات البداية السريعة (يعمل حتى مع <code>sandbox: True</code>).</span><span class="en">Inline templates generated from Zera (works cleanly even under <code>sandbox: True</code>).</span></td></tr>
+              <tr><td><code>win.loadFile("ui/app.html")</code></td><td><span class="ar">لتحميل ملف HTML محلي واحد (يرفض إذا كان <code>sandbox: True</code> بلا <code>allowFileNavigation</code>).</span><span class="en">Opens a standalone disk HTML file (blocked in sandbox unless enabled).</span></td></tr>
+              <tr><td><code>win.serveFolder("app.local", "./ui")</code></td><td><span class="ar">يربط مجلد HTML/CSS/JS كاملة بأصل افتراضي محلي بدون فتح منفذ شبكة، ثم تفتح <code>win.navigate("https://app.local/index.html")</code>.</span><span class="en">Maps a virtual host to a local build folder (WebView2 native mapping on Windows, safe path-checked <code>zera://</code> scheme on Linux, <code>loadFileURL</code> on macOS).</span></td></tr>
+              <tr><td><code>win.injectCss(css)</code></td><td><span class="ar">إضافة تنسيق CSS في أي لحظة (يُصَفّ في طابور إن لم تكن الصفحة جاهزة بعد).</span><span class="en">Injects a <code>&lt;style&gt;</code> tag dynamically (queued cleanly if called before ready).</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 05 IPC -->
+      <section class="doc-sec" id="ipc">
+        <div class="sec-head"><span class="sec-badge">05</span><h2><span class="ar">التواصل ثنائي الاتجاه بين Zera وJavaScript</span><span class="en">Two-Way IPC Bridge (Zera ↔ JavaScript)</span></h2></div>
+
+        <div class="arch-flow">
+          <div class="arch-node">
+            <strong>1. WebView (JS Main Frame)</strong>
+            <p><span class="ar">تنادي <code>await window.increment(1)</code> أو <code>window.zera.emit("event", data)</code>. الإطارات الفرعية معزولة.</span><span class="en">Calls <code>await window.increment(1)</code> or <code>window.zera.emit()</code>. Nested iframes are blocked.</span></p>
+          </div>
+          <div class="arch-node">
+            <strong>2. C++ Security Gate</strong>
+            <p><span class="ar">يتحقق من <code>trustedOrigins</code>، وسقف الحجم (4 MiB)، ويمنع أسماء الجسر المحجوزة وتلوث البروتوتايب.</span><span class="en">Checks <code>trustedOrigins</code>, 4 MiB bounds, safe JSON serialization, and prototype guards.</span></p>
+          </div>
+          <div class="arch-node">
+            <strong>3. Zera VM &amp; Coroutines</strong>
+            <p><span class="ar">ينفّذ الدوال المتزامنة أو <code>async fn</code> وتعود النتيجة تلقائياً كـ JS Promise.</span><span class="en">Runs sync or <code>async fn</code> handlers cleanly and resolves the JS Promise automatically.</span></p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>ipc_counter.zera</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="zera">import webview
 import asyncio
 
 async fn main():
@@ -639,7 +1163,7 @@ async fn main():
         "sandbox": True
     })
 
-    # Expose multiple Zera functions (both sync and async supported!)
+    # Expose sync &amp; async handlers together
     win.expose({
         "increment": fn(step):
             count += step
@@ -647,28 +1171,26 @@ async fn main():
         end,
         "saveAsync": async fn(note):
             await asyncio.sleep(50)
-            # Emit a live event back to JS listeners
             win.emit("status", { "msg": "Saved: " + note })
             return { "ok": True, "total": count }
         end
     })
 
-    # Listen in Zera for custom events emitted by window.zera.emit(...)
+    # Listen for events sent by window.zera.emit(...)
     win.on("reset", fn(data):
         count = 0
-        print("Counter reset from UI!", data)
+        print("Counter reset:", data)
     end)
 
-    win.setHtml(`<!DOCTYPE html>
-    <html>
-      <body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:28px;text-align:center">
-        <h2 id="val">0</h2>
-        <button onclick="addOne()">+1 in Zera</button>
-        <button onclick="saveNow()">Save Async</button>
-        <button onclick="window.zera.emit('reset', { reason: 'user' })">Reset Event</button>
-        <p id="log" style="color:#38bdf8"></p>
-
-        <script>
+    win.setHtml(`&lt;!DOCTYPE html&gt;
+    &lt;html&gt;
+      &lt;body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:28px;text-align:center"&gt;
+        &lt;h2 id="val"&gt;0&lt;/h2&gt;
+        &lt;button onclick="addOne()"&gt;+1 in Zera&lt;/button&gt;
+        &lt;button onclick="saveNow()"&gt;Save Async&lt;/button&gt;
+        &lt;button onclick="window.zera.emit('reset', { reason: 'user' })"&gt;Reset Event&lt;/button&gt;
+        &lt;p id="log" style="color:#38bdf8"&gt;&lt;/p&gt;
+        &lt;script&gt;
           async function addOne() {
             const next = await window.increment(1);
             document.getElementById("val").textContent = next;
@@ -677,35 +1199,31 @@ async fn main():
             const res = await window.saveAsync("item-1");
             document.getElementById("log").textContent = "Total saved: " + res.total;
           }
-          window.zera.on("status", (d) => {
+          window.zera.on("status", (d) =&gt; {
             document.getElementById("log").textContent = d.msg;
           });
         &lt;/script&gt;
-      </body>
-    </html>`)
+      &lt;/body&gt;
+    &lt;/html&gt;`)
 
-    # Wait until page is ready, then evaluate JS expression safely as a Future
     await win.ready()
-    let title = await win.eval("document.querySelector('h2').textContent")
-    print("Initial UI counter:", title)
+    let initial = await win.eval("document.querySelector('h2').textContent")
+    print("Initial UI counter:", initial)
 
     await win.runAsync()
 end
 
 asyncio.run(main())</pre>
-      </div>
-    </section>
+        </div>
+      </section>
 
-    <!-- 06 -->
-    <section class="doc-sec" id="frameless">
-      <h2><span class="step-badge">06</span> <span class="ar">بناء نافذة بدون إطار (Frameless) مع السحب وتغيير الحجم</span><span class="en">Custom Titlebar with Frameless Window</span></h2>
-      <p>
-        <span class="ar">عند تفعيل <code>"frameless": True</code>، أضف السمة <code>data-zera-drag</code> إلى عنصر الهيدر ليتمكن المستخدم من سحب النافذة، واستخدم <code>data-zera-no-drag</code> للأزرار داخل الهيدر. على Windows تدعم النافذة كذلك السحب من الحواف وAero Snap ومراعاة شريط المهام عند التكبير تلقائياً.</span>
-        <span class="en">When <code>"frameless": True</code> is enabled, place <code>data-zera-drag</code> on your custom titlebar element for native window dragging and <code>data-zera-no-drag</code> on clickable buttons inside it.</span>
-      </p>
-      <div class="code-wrap">
-        <div class="code-head"><span>frameless_demo.zera</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>import webview
+      <!-- 06 Frameless -->
+      <section class="doc-sec" id="frameless">
+        <div class="sec-head"><span class="sec-badge">06</span><h2><span class="ar">نافذة بدون إطار مع شريط عنوان مخصص (Frameless)</span><span class="en">Custom Frameless Window &amp; Native Resize</span></h2></div>
+        <p><span class="ar">أضف <code>data-zera-drag</code> إلى عنصر الشريط العلوي لسحب النافذة و<code>data-zera-no-drag</code> حول الأزرار التفاعلية. على Windows يدعم الإطار تلقائياً تغيير الحجم من الحواف الـ 8 وAero Snap واحترام شريط المهام عند التكبير.</span><span class="en">Add <code>data-zera-drag</code> on your custom bar to move the window and <code>data-zera-no-drag</code> on interactive buttons. On Windows, edge hit-testing, Aero Snap, and taskbar-safe maximize bounds work out of the box.</span></p>
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>frameless_demo.zera</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="zera">import webview
 import asyncio
 
 async fn main():
@@ -728,38 +1246,35 @@ async fn main():
         "winClose": fn(): win.close() end
     })
 
-    win.setHtml(`<!DOCTYPE html>
-    <html>
-      <body style="margin:0;font-family:sans-serif;background:#111827;color:#f1f5f9">
-        <div data-zera-drag style="height:40px;background:#1e293b;display:flex;align-items:center;justify-content:space-between;padding:0 12px;user-select:none">
-          <span>My Studio</span>
-          <div data-zera-no-drag style="display:flex;gap:6px">
-            <button onclick="window.winMin()">_</button>
-            <button onclick="window.winMax()">[]</button>
-            <button onclick="window.winClose()">X</button>
-          </div>
-        </div>
-        <div style="padding:24px">Drag the top bar or resize any edge cleanly!</div>
-      </body>
-    </html>`)
+    win.setHtml(`&lt;!DOCTYPE html&gt;
+    &lt;html&gt;
+      &lt;body style="margin:0;font-family:sans-serif;background:#111827;color:#f1f5f9"&gt;
+        &lt;div data-zera-drag style="height:40px;background:#1e293b;display:flex;align-items:center;justify-content:space-between;padding:0 12px;user-select:none"&gt;
+          &lt;span&gt;Zera Studio&lt;/span&gt;
+          &lt;div data-zera-no-drag style="display:flex;gap:6px"&gt;
+            &lt;button onclick="window.winMin()"&gt;_&lt;/button&gt;
+            &lt;button onclick="window.winMax()"&gt;[]&lt;/button&gt;
+            &lt;button onclick="window.winClose()"&gt;X&lt;/button&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;div style="padding:24px"&gt;Drag top bar or resize any window edge!&lt;/div&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;`)
 
     await win.runAsync()
 end
 
 asyncio.run(main())</pre>
-      </div>
-    </section>
+        </div>
+      </section>
 
-    <!-- 07 -->
-    <section class="doc-sec" id="requests">
-      <h2><span class="step-badge">07</span> <span class="ar">اعتراض الطلبات وبناء API محلي بدون خادم (onRequest)</span><span class="en">Intercepting Fetch Requests (<code>onRequest</code>)</span></h2>
-      <p>
-        <span class="ar">باستخدام <code>win.onRequest(pattern, handler)</code> (مدعوم في WebView2)، يمكنك الرد على طلبات <code>fetch()</code> من داخل Zera مباشرةً بدون فتح منفذ شبكة أو تشغيل خادم HTTP، مع إمكانية إرجاع <code>headers</code> مخصصة ومعقمة.</span>
-        <span class="en">With <code>win.onRequest(pattern, handler)</code> (WebView2), your Zera code can intercept and fulfill <code>fetch()</code> requests directly from memory with validated custom <code>headers</code>, avoiding open local TCP ports.</span>
-      </p>
-      <div class="code-wrap">
-        <div class="code-head"><span>intercept_api.zera</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>import webview
+      <!-- 07 Requests -->
+      <section class="doc-sec" id="requests">
+        <div class="sec-head"><span class="sec-badge">07</span><h2><span class="ar">اعتراض الطلبات وخدمتها من الذاكرة (<code>onRequest</code>)</span><span class="en">In-Memory Request Interception (<code>onRequest</code>)</span></h2></div>
+        <p><span class="ar">تستطيع الواجهة طلب عناوين مثل <code>fetch("https://api.app.local/...")</code> وترد عليها من داخل Zera مباشرةً مع ترويسات معقمة ضد حقن CRLF وبدون تشغيل خادم HTTP:</span><span class="en">Intercept <code>fetch()</code> and resource requests directly inside Zera with sanitized custom HTTP headers and zero local TCP ports:</span></p>
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>intercept_api.zera</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="zera">import webview
 import asyncio
 import json
 
@@ -782,27 +1297,26 @@ async fn main():
     win.setHtml(`&lt;pre id="out"&gt;Loading...&lt;/pre&gt;
     &lt;script&gt;
       fetch("https://api.app.local/v1/status")
-        .then(r => r.json())
-        .then(d => document.getElementById("out").textContent = JSON.stringify(d, null, 2));
+        .then(r =&gt; r.json())
+        .then(d =&gt; document.getElementById("out").textContent = JSON.stringify(d, null, 2));
     &lt;/script&gt;`)
 
     await win.runAsync()
 end
 
 asyncio.run(main())</pre>
-      </div>
-    </section>
+        </div>
+      </section>
 
-    <!-- 08 -->
-    <section class="doc-sec" id="os-ui">
-      <h2><span class="step-badge">08</span> <span class="ar">واجهات النظام الأصلية (القوائم، أيقونة النظام، الحوارات، والالتقاط)</span><span class="en">OS Menus, System Tray, Dialogs &amp; Capture</span></h2>
-      <div class="code-wrap">
-        <div class="code-head"><span>os_features.zera</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
-        <pre>import webview
+      <!-- 08 OS UI -->
+      <section class="doc-sec" id="os-ui">
+        <div class="sec-head"><span class="sec-badge">08</span><h2><span class="ar">واجهات النظام الأصلية (القوائم، Tray، الحوارات، والالتقاط)</span><span class="en">Native OS Menus, System Tray, Dialogs &amp; Capture</span></h2></div>
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>os_features.zera</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="zera">import webview
 import asyncio
 
 async fn main():
-    # Ensure only one app instance runs
     if !webview.requestSingleInstance("com.example.my_zera_app"):
         webview.alert("Already Running", "Another instance is already open.")
         return
@@ -828,7 +1342,6 @@ async fn main():
     tray.setMenu(menu)
     tray.onClick(fn(): win.show().focus() end)
 
-    # Save screenshot & PDF asynchronously
     win.setHtml("&lt;h1&gt;Snapshot Ready&lt;/h1&gt;")
     await win.ready()
     await win.screenshot("out/screen.png")
@@ -840,85 +1353,292 @@ async fn main():
 end
 
 asyncio.run(main())</pre>
-      </div>
-    </section>
+        </div>
+      </section>
 
-    <!-- 09 -->
-    <section class="doc-sec" id="security">
-      <h2><span class="step-badge">09</span> <span class="ar">الأمان والحماية: كيف تحمي تطبيقك كمبتدئ؟</span><span class="en">Security Hardening Checklist</span></h2>
-      <p>
-        <span class="ar">لأن تطبيق سطح المكتب يملك صلاحية الوصول لملفات الجهاز، تفرض مكتبة <code>webview</code> حماية متعددة الطبقات:</span>
-        <span class="en">Desktop apps access local resources, so <code>webview</code> builds multiple defense-in-depth protections directly into the C++ core:</span>
-      </p>
-      <div class="callout sec">
-        <span class="callout-title"><span class="ar">قواعد ذهبية للتطبيقات الآمنة</span><span class="en">Golden Security Rules</span></span>
-        <ul>
-          <li><span class="ar">فعّل <code>"sandbox": True</code> و<code>"blockExternal": True</code> دائماً للتطبيقات المحلية: يمنع DevTools وقائمة السياق، يرفض طلبات الأذونات تلقائياً، يحجب <code>file://</code> و<code>data:</code> و<code>javascript:</code>، ويقصر المصادر الموثوقة.</span><span class="en">Enable <code>"sandbox": True</code> and <code>"blockExternal": True</code> for local apps: disables DevTools &amp; context menu, auto-denies permissions, blocks external URLs + <code>file://</code> + <code>data:</code> + <code>javascript:</code> navigations, and locks origin validation.</span></li>
-          <li><span class="ar">استخدم <code>win.setAllowedUrls(["https://app.local/*"])</code> لتقييد الروابط؛ لا يمكن لروابط <code>data:text/html</code> تجاوزها بعد الآن.</span><span class="en">Use <code>win.setAllowedUrls(["https://app.local/*"])</code> for strict allowlists; <code>data:</code> URLs cannot bypass <code>allowedUrls</code> unless explicitly listed.</span></li>
-          <li><span class="ar">استخدم <code>"safeErrors": True</code> في الإنتاج لإخفاء تفاصيل الأخطاء الداخلية عن صفحة الويب (تستبدلها بـ <code>"Action rejected."</code>).</span><span class="en">Set <code>"safeErrors": True</code> in production to redact internal Zera stack/exception messages down to <code>"Action rejected."</code>.</span></li>
-          <li><span class="ar">تحمي النواة من حقن ترويسات HTTP (CRLF <code>\r\n</code>) في <code>onRequest</code>، ومن تلوث البروتوتايب (<code>__proto__</code>) في <code>call()</code>، ومن تضخم حمولات IPC (سقف 4 MiB).</span><span class="en">Native guards strip CRLF header injection in <code>onRequest</code>, block prototype pollution (<code>__proto__</code>/<code>constructor</code>) in <code>call()</code>, reserve internal names (<code>__zeraEmit</code>/<code>__zeraEvalRet</code>), and bound IPC payloads (4 MiB).</span></li>
-        </ul>
-      </div>
-    </section>
+      <!-- 09 Gallery -->
+      <section class="doc-sec" id="gallery">
+        <div class="sec-head"><span class="sec-badge">09</span><h2><span class="ar">معرض التطبيقات الحية ولقطات الشاشة الحقيقية</span><span class="en">Live Example Apps &amp; Real Screenshots</span></h2></div>
+        <p><span class="ar">جميع اللقطات التالية التُقطت فعلياً من تطبيقات <code>examples/</code> عبر دالة <code>await win.screenshot(...)</code> — انقر على أي صورة للتكبير:</span><span class="en">All screenshots below were captured directly from runnable <code>examples/</code> apps using <code>await win.screenshot(...)</code> — click any image to inspect full-size:</span></p>
 
-    <!-- 10 -->
-    <section class="doc-sec" id="platforms">
-      <h2><span class="step-badge">10</span> <span class="ar">مصفوفة دعم المنصات والمرجع السريع</span><span class="en">Platform Support Matrix &amp; Quick API Reference</span></h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th><span class="ar">الميزة</span><span class="en">Capability</span></th>
-              <th>Windows (WebView2)</th>
-              <th>Linux (GTK3 / WebKitGTK)</th>
-              <th>macOS (Cocoa / WKWebView)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><span class="ar">إنشاء النافذة والخصائص و<code>Frameless</code></span><span class="en">Window Lifecycle, Geometry &amp; Frameless</span></td><td class="badge-ok">Full (incl. Aero Snap)</td><td class="badge-ok">GTK3</td><td class="badge-warn">Basic (webview.h)</td></tr>
-            <tr><td><code>eval()</code> &amp; <code>callAsync()</code> (Promise Future)</td><td class="badge-ok">Yes</td><td class="badge-ok">Yes (__zeraEvalRet)</td><td class="badge-ok">Yes (__zeraEvalRet)</td></tr>
-            <tr><td><code>bind()</code> / <code>expose()</code> / <code>emit()</code> / <code>on()</code></td><td class="badge-ok">Yes (+ trustedOrigins)</td><td class="badge-ok">Yes (+ trustedOrigins)</td><td class="badge-warn">Yes (no URL origin check)</td></tr>
-            <tr><td><code>onNavigate</code> / <code>onLoad</code> / <code>onPermission</code> / <code>sandbox</code></td><td class="badge-ok">Full WebView2 COM</td><td class="badge-ok">WebKitGTK Policy Signals</td><td class="badge-no">Windows / Linux only</td></tr>
-            <tr><td><code>onRequest</code> / <code>serveFolder</code> / <code>cookies</code> / <code>screenshot</code> / <code>PDF</code></td><td class="badge-ok">Full WebView2 COM</td><td class="badge-no">Planned (custom scheme)</td><td class="badge-no">Planned (WKURLSchemeHandler)</td></tr>
-            <tr><td><span class="ar">القوائم والحوارات والإشعارات وقفل النسخة</span><span class="en">Menus, Dialogs, Notifications &amp; Single Instance</span></td><td class="badge-ok">Win32 Native + Tray</td><td class="badge-ok">GTK3 + notify-send + flock</td><td class="badge-warn">osascript + flock (No Tray)</td></tr>
-            <tr><td>Android / iOS</td><td colspan="3" class="badge-no"><span class="ar">غير مدعوم حالياً — المكتبة لسطح المكتب فقط</span><span class="en">Not supported — desktop platforms only</span></td></tr>
-          </tbody>
-        </table>
-      </div>
+        <div class="gallery-grid">
+          <div class="shot-card" onclick="openLightbox('./assets/quick_notes.png')">
+            <img src="./assets/quick_notes.png" alt="Zera QuickNotes Screenshot" />
+            <strong>01_quick_notes.zera</strong>
+            <span><span class="ar">تطبيق مفكرة متكامل يحفظ JSON على القرص مع <code>sandbox: True</code> و<code>exportNote</code> عبر حوار الحفظ الأصلي.</span><span class="en">Persistent JSON note manager with <code>sandbox: True</code>, always-on-top toggle, and native Save File Markdown export.</span></span>
+          </div>
+          <div class="shot-card" onclick="openLightbox('./assets/api_studio.png')">
+            <img src="./assets/api_studio.png" alt="Zera API Interceptor Studio Screenshot" />
+            <strong>03_http_studio.zera</strong>
+            <span><span class="ar">استوديو طلبات HTTP يرد على <code>https://mock.local/*</code> مباشرة من Zera عبر <code>onRequest</code> بدون أي خادم خلفي.</span><span class="en">Desktop API workbench intercepting <code>https://mock.local/*</code> requests in-memory with zero external server.</span></span>
+          </div>
+        </div>
 
-      <h3><span class="ar">مرجع دوال الوحدة والنافذة</span><span class="en">Quick API Summary</span></h3>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th><span class="ar">القسم</span><span class="en">Category</span></th>
-              <th><span class="ar">الدوال المتاحة</span><span class="en">Available Methods &amp; Functions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><strong>Module</strong></td><td><code>open(opts)</code>, <code>run()</code>, <code>runAsync()</code>, <code>quit()</code>, <code>version()</code>, <code>isAvailable()</code>, <code>runtimeInfo()</code>, <code>windows()</code>, <code>get(id)</code>, <code>buildMenu(items)</code>, <code>requestSingleInstance(id)</code>, <code>focusWindow(win)</code></td></tr>
-            <tr><td><strong>Window Chrome</strong></td><td><code>ready()</code>, <code>show()</code>, <code>hide()</code>, <code>focus()</code>, <code>close()</code>, <code>isClosed()</code>, <code>isVisible()</code>, <code>isFocused()</code>, <code>info()</code>, <code>title()</code>, <code>setTitle(t)</code>, <code>size()</code>, <code>setSize(w,h)</code>, <code>minSize(w,h)</code>, <code>maxSize(w,h)</code>, <code>position()</code>, <code>setPosition(x,y)</code>, <code>center()</code>, <code>screen()</code>, <code>minimize()</code>, <code>maximize()</code>, <code>restore()</code>, <code>setFullscreen(b)</code>, <code>setAlwaysOnTop(b)</code>, <code>setDarkMode(b)</code>, <code>setOpacity(a)</code>, <code>setBackground(r,g,b,a)</code>, <code>setIcon(p)</code>, <code>flash(b)</code>, <code>startDrag()</code></td></tr>
-            <tr><td><strong>Content &amp; IPC</strong></td><td><code>setHtml(h)</code>, <code>navigate(u)</code>, <code>loadFile(p)</code>, <code>serveFolder(host,dir)</code>, <code>injectCss(c)</code>, <code>onRequest(pat,fn)</code>, <code>reload()</code>, <code>stop()</code>, <code>back()</code>, <code>forward()</code>, <code>eval(js)</code>, <code>exec(js)</code>, <code>call(fn,...a)</code>, <code>callAsync(fn,...a)</code>, <code>bind(n,fn)</code>, <code>expose(map)</code>, <code>unbind(n)</code>, <code>on(ev,fn)</code>, <code>off(ev)</code>, <code>emit(ev,data)</code></td></tr>
-            <tr><td><strong>Capture &amp; Security</strong></td><td><code>screenshot(p,fmt)</code>, <code>printToPdf(p,opts)</code>, <code>printPage()</code>, <code>cookies(u)</code>, <code>setCookie(c)</code>, <code>deleteCookies(n,u)</code>, <code>clearCookies()</code>, <code>clearBrowsingData(k)</code>, <code>watchFolder(d,cb)</code>, <code>unwatchFolder()</code>, <code>setTrustedOrigins(list)</code>, <code>setAllowedUrls(list)</code>, <code>setBlockExternal(b)</code>, <code>setSafeErrors(b)</code></td></tr>
-            <tr><td><strong>Dialogs &amp; UI</strong></td><td><code>alert(title,msg,win)</code>, <code>confirm(title,msg,win)</code>, <code>messageBox(opts)</code>, <code>openFile(opts)</code>, <code>openFiles(opts)</code>, <code>saveFile(opts)</code>, <code>pickFolder(opts)</code>, <code>pickColor(opts)</code>, <code>notify(title,msg)</code>, <code>Menu</code>, <code>Tray</code></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+        <div class="code-card">
+          <div class="code-bar"><span class="code-lang-pill"><i class="code-lang-dot"></i>Run Included Examples</span><button class="copy-btn" onclick="copyPre(this)">Copy</button></div>
+          <pre class="code-body" data-lang="bash">zera examples/01_quick_notes.zera
+zera examples/02_system_monitor_tray.zera
+zera examples/03_http_studio.zera
+zera examples/04_drop_asset_viewer.zera</pre>
+        </div>
+      </section>
 
-    <footer>
-      <span>Zera Language — <code>webview</code> Documentation</span>
-      <span><span class="ar">صفحة مستقلة جاهزة للنشر مباشرة على GitHub Pages (github.io)</span><span class="en">Standalone static page ready for GitHub Pages (github.io)</span></span>
-    </footer>
-  </main>
+      <!-- 10 Security -->
+      <section class="doc-sec" id="security">
+        <div class="sec-head"><span class="sec-badge">10</span><h2><span class="ar">معمارية الأمان والحماية (مهم للتطبيقات الإنتاجية)</span><span class="en">Security &amp; Isolation Architecture</span></h2></div>
+        <div class="callout tip">
+          <span class="callout-title"><span class="ar">أفضل الممارسات الأمنية المدمجة في النواة</span><span class="en">Built-In Kernel Security Guarantees</span></span>
+          <ul style="margin:6px 0 0;padding-inline-start:20px">
+            <li><strong>Main-Frame Only Isolation (<code>&lt;iframe&gt;</code> Guard):</strong> <span class="ar">لا يُحقن <code>window.zera</code> داخل أي <code>&lt;iframe&gt;</code>، والدوال المرتبطة عبر <code>bind</code> ترفض الاستدعاء تلقائياً من الإطارات الفرعية.</span><span class="en"><code>window.zera</code> is never injected into nested <code>&lt;iframe&gt;</code> frames, and bound RPC stubs hard-reject in subframes unless <code>allowSubframeIpc: True</code>.</span></li>
+            <li><strong>Strict Navigation &amp; Scheme Lock:</strong> <span class="ar">الروابط الخطرة مثل <code>javascript:</code> و<code>vbscript:</code> محظورة دائماً، ولا يمكن لـ <code>data:text/html</code> تجاوز <code>allowedUrls</code>، وملفات <code>file://</code> مقيدة في وضع <code>sandbox</code>.</span><span class="en">Blocks <code>javascript:</code>/<code>vbscript:</code> unconditionally, prevents <code>data:</code> from bypassing <code>allowedUrls</code>, and blocks <code>file://</code> in sandbox unless explicitly allowed.</span></li>
+            <li><strong>Sanitized Headers &amp; Bounded IPC:</strong> <span class="ar">تُصفّى محارف CRLF <code>\r\n</code> في ترويسات <code>onRequest</code>، وتُقَيّد حمولات JSON بحد أقصى 4 MiB مع حجب أسماء <code>__proto__</code> في <code>call()</code>.</span><span class="en">Strips CRLF header injections in <code>onRequest</code>, caps IPC payloads at 4 MiB, removes unconditional CORS <code>*</code> on untrusted origins, and blocks prototype pollution.</span></li>
+            <li><strong>Path Boundary Verification:</strong> <span class="ar">تتحقق دالة <code>serveFolder</code> على الأنظمة من تطابق المسار القانوني <code>realpath</code> لمنع تجاوز المجلد الجذري عبر <code>../</code> أو الروابط الرمزية.</span><span class="en">Canonical <code>realpath</code> boundary checks prevent directory traversal (<code>../</code>) and symlink escapes outside mapped roots.</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 11 Platforms -->
+      <section class="doc-sec" id="platforms">
+        <div class="sec-head"><span class="sec-badge">11</span><h2><span class="ar">مصفوفة التوافق عبر أنظمة سطح المكتب</span><span class="en">Cross-Platform Feature Parity Matrix</span></h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span class="ar">الميزة</span><span class="en">Capability</span></th>
+                <th>Windows (<code>wv_backend_win.cpp</code>)</th>
+                <th>Linux (<code>wv_backend_linux.cpp</code>)</th>
+                <th>macOS (<code>wv_backend_mac.mm</code>)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="ar">النافذة والحدود والوضع الداكن و<code>Frameless</code></span><span class="en">Window Chrome, Geometry &amp; Frameless</span></td><td class="ok-tag">Win32 + Aero Snap + rcWork</td><td class="ok-tag">GTK3 + Monitor Workarea</td><td class="ok-tag">Cocoa NSWindow + Notifications</td></tr>
+              <tr><td><code>eval()</code> &amp; <code>callAsync()</code> Future</td><td class="ok-tag">WebView2 ExecuteScript</td><td class="ok-tag">__zeraEvalRet Promise Bridge</td><td class="ok-tag">__zeraEvalRet Promise Bridge</td></tr>
+              <tr><td><code>bind()</code>, <code>trustedOrigins</code>, <code>&lt;iframe&gt;</code> guard</td><td class="ok-tag">Full + WebMessage Source Check</td><td class="ok-tag">Full + WebKitGTK URI Check</td><td class="ok-tag">Full + WKWebView URL Check</td></tr>
+              <tr><td><code>serveFolder</code> &amp; <code>onRequest</code></td><td class="ok-tag">Virtual Host + WebResourceRequested</td><td class="ok-tag">zera:// Custom URI Scheme</td><td class="ok-tag">loadFileURL + Nav Interception</td></tr>
+              <tr><td><code>screenshot</code> / <code>printToPdf</code> / <code>cookies</code></td><td class="ok-tag">WebView2 COM Async</td><td class="ok-tag">Cairo PNG + WebKitPrint + Soup</td><td class="ok-tag">WKWebView Snapshot/PDF + Store</td></tr>
+              <tr><td><code>watchFolder</code> Live Reload</td><td class="ok-tag">FindFirstChangeNotificationW</td><td class="ok-tag">POSIX inotify</td><td class="ok-tag">BSD/macOS kqueue</td></tr>
+              <tr><td><code>Menu</code>, <code>Tray</code>, <code>Dialogs</code>, <code>SingleInstance</code></td><td class="ok-tag">Win32 Native + Mutex</td><td class="ok-tag">GTK3 + notify-send + flock</td><td class="ok-tag">Native Cocoa AppKit + flock</td></tr>
+              <tr><td>Android / iOS</td><td colspan="3" class="no-tag"><span class="ar">غير مدعوم حالياً — المكتبة مخصصة لأنظمة سطح المكتب فقط</span><span class="en">Not supported — desktop platforms only</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 12 Interactive API Explorer -->
+      <section class="doc-sec" id="api">
+        <div class="sec-head"><span class="sec-badge">12</span><h2><span class="ar">مستكشف دوال المكتبة (API Explorer)</span><span class="en">Interactive API Explorer</span></h2></div>
+        <div class="api-controls">
+          <div class="api-pills" id="apiCategoryPills"></div>
+          <input class="api-filter-input" id="apiFilterInput" type="search" oninput="renderApiTable()" placeholder="Filter API... (e.g. screenshot, bind, sandbox)" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span class="ar">الدالة / الصياغة</span><span class="en">Signature</span></th>
+                <th><span class="ar">الإرجاع</span><span class="en">Returns</span></th>
+                <th><span class="ar">الشرح</span><span class="en">Description</span></th>
+              </tr>
+            </thead>
+            <tbody id="apiTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer>
+        <span><strong>Zera WebView</strong> v1.1.0 — MIT License</span>
+        <span><span class="ar">موقع وثائقي مستقل جاهز للاستضافة على GitHub Pages</span><span class="en">Standalone documentation site ready for GitHub Pages</span></span>
+      </footer>
+    </main>
+
+    <!-- Right-side Table of Contents -->
+    <aside class="toc-col">
+      <div class="toc-sticky">
+        <div class="toc-head"><span class="ar">في هذه الصفحة</span><span class="en">On This Page</span></div>
+        <a class="toc-link" href="#install"><span class="ar">التثبيت والأنظمة</span><span class="en">Install &amp; OS Setup</span></a>
+        <a class="toc-link" href="#first-app"><span class="ar">أول نافذة</span><span class="en">First Window</span></a>
+        <a class="toc-link" href="#options"><span class="ar">خيارات النافذة</span><span class="en">Window Options</span></a>
+        <a class="toc-link" href="#content"><span class="ar">تحميل المحتوى</span><span class="en">Loading Content</span></a>
+        <a class="toc-link" href="#ipc"><span class="ar">الجسر Zera ↔ JS</span><span class="en">Zera ↔ JS Bridge</span></a>
+        <a class="toc-link" href="#frameless"><span class="ar">نوافذ Frameless</span><span class="en">Frameless Chrome</span></a>
+        <a class="toc-link" href="#requests"><span class="ar">اعتراض الطلبات</span><span class="en">Request Interception</span></a>
+        <a class="toc-link" href="#os-ui"><span class="ar">واجهات النظام</span><span class="en">Menus &amp; Dialogs</span></a>
+        <a class="toc-link" href="#gallery"><span class="ar">معرض الأمثلة</span><span class="en">Live Gallery</span></a>
+        <a class="toc-link" href="#security"><span class="ar">الأمان والعزل</span><span class="en">Security</span></a>
+        <a class="toc-link" href="#platforms"><span class="ar">دعم المنصات</span><span class="en">Platform Matrix</span></a>
+        <a class="toc-link" href="#api"><span class="ar">مستكشف API</span><span class="en">API Explorer</span></a>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- Screenshot Lightbox -->
+<div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+  <img id="lightboxImg" src="" alt="Preview" />
 </div>
 
 <script>
+  const API_ITEMS = [
+    { cat: 'module', sig: 'webview.open(options = {})', ret: 'Window', ar: 'ينشئ نافذة ويعرضها مباشرةً.', en: 'Creates a Window and immediately shows it.' },
+    { cat: 'module', sig: 'webview.run() / await webview.runAsync()', ret: 'Null / Future', ar: 'يشغل حلقة التطبيق حتى تُغلق جميع النوافذ النشطة.', en: 'Runs the desktop event loop until windows close.' },
+    { cat: 'module', sig: 'webview.quit()', ret: 'Null', ar: 'يغلق كل النوافذ وأيقونات النظام وينهي الحلقة.', en: 'Closes all open windows and tray icons.' },
+    { cat: 'module', sig: 'webview.runtimeInfo() / isAvailable()', ret: 'Map / Bool', ar: 'يفحص توافر محرك المتصفح وإصداره والنظام الحالي.', en: 'Returns engine availability, runtime version, and OS name.' },
+    { cat: 'module', sig: 'webview.windows() / webview.get(id)', ret: 'Array / Window', ar: 'يجلب قائمة النوافذ النشطة أو نافذة محددة بالمعرّف.', en: 'Lists active windows or retrieves one by ID.' },
+    { cat: 'chrome', sig: 'await win.ready()', ret: 'Future<Null>', ar: 'ينتظر اكتمال تهيئة محرك WebView قبل الحقن أو التقييم.', en: 'Resolves when the underlying WebView engine is initialized.' },
+    { cat: 'chrome', sig: 'win.show() / hide() / focus() / close()', ret: 'self / Null', ar: 'إظهار وإخفاء وتركيز وإغلاق النافذة مع تنظيف الموارد.', en: 'Controls visibility, focus, and window disposal.' },
+    { cat: 'chrome', sig: 'win.setTitle(t) / setSize(w,h) / setPosition(x,y) / center()', ret: 'self', ar: 'تعديل عنوان النافذة وأبعادها وموقعها على الشاشة.', en: 'Updates window title, size, screen coordinates, or centers it.' },
+    { cat: 'chrome', sig: 'win.minimize() / maximize() / restore() / setFullscreen(bool)', ret: 'self', ar: 'تصغير وتكبير (مع مراعاة شريط المهام) وملء الشاشة.', en: 'Window state transitions (minimized, maximized, fullscreen).' },
+    { cat: 'chrome', sig: 'win.setDarkMode(bool) / setOpacity(0..1) / setAlwaysOnTop(bool) / setIcon(path)', ret: 'self', ar: 'تخصيص المظهر والشفافية والأيقونة والتثبيت فوق النوافذ.', en: 'Sets dark frame, opacity, topmost state, and window icon.' },
+    { cat: 'chrome', sig: 'win.startDrag() / win.flash(bool) / win.screen() / win.info()', ret: 'self / Map', ar: 'بدء السحب يدوياً ومعلومات الشاشة وحالة النافذة الكاملة.', en: 'Starts window drag, flashes taskbar, returns screen bounds and state.' },
+    { cat: 'content', sig: 'win.setHtml(html) / navigate(url) / loadFile(path)', ret: 'self', ar: 'تحميل محتوى HTML أو رابط أو ملف قرص محلي.', en: 'Loads inline HTML, external/local URL, or disk HTML file.' },
+    { cat: 'content', sig: 'win.serveFolder(host, dir) / injectCss(css)', ret: 'self', ar: 'تقديم مجلد ويب محلي وحقن قواعد CSS إضافية.', en: 'Mounts a local folder to a virtual host and injects CSS.' },
+    { cat: 'content', sig: 'win.onRequest(pattern, fn(req) => resp)', ret: 'self', ar: 'اعتراض الطلبات والرد بـ status/contentType/headers/body.', en: 'Intercepts matching URLs and returns custom synthetic responses.' },
+    { cat: 'content', sig: 'win.reload() / stop() / back() / forward() / setZoom(f)', ret: 'self', ar: 'التحكم بالتنقل في التاريخ ومستوى التكبير.', en: 'Navigation history controls and zoom factor.' },
+    { cat: 'ipc', sig: 'win.bind(name, fn) / win.expose(map) / unbind(name)', ret: 'self', ar: 'ربط دوال Zera (العادية أو async) لتظهر كدوال JS Promise.', en: 'Exposes sync or async Zera callbacks as JS Promises.' },
+    { cat: 'ipc', sig: 'await win.eval(js) / win.exec(js)', ret: 'Future / self', ar: 'تنفيذ JavaScript وقراءة نتيجته JSON تلقائياً إلى زيرا.', en: 'Evaluates JS asynchronously and resolves its parsed JSON result.' },
+    { cat: 'ipc', sig: 'win.call(jsFn, ...args) / await win.callAsync(jsFn, ...args)', ret: 'self / Future', ar: 'استدعاء آمن لدالة JS مسماة مع تمرير الوسائط بدون تقييم نصي عشوائي.', en: 'Invokes dotted JS functions safely with JSON-encoded arguments.' },
+    { cat: 'ipc', sig: 'win.on(ev, fn) / off(ev) / emit(ev, data)', ret: 'self', ar: 'نظام أحداث ثنائي الاتجاه مع window.zera.on وemit في الصفحة.', en: 'Bidirectional event bus paired with window.zera.on/emit.' },
+    { cat: 'capture', sig: 'await win.screenshot(path, format = "png")', ret: 'Future<String>', ar: 'التقاط صورة لمحتوى الصفحة وحفظها كـ PNG أو JPEG.', en: 'Captures the WebView viewport to a PNG or JPEG file.' },
+    { cat: 'capture', sig: 'await win.printToPdf(path, options = Null) / win.printPage()', ret: 'Future<Bool> / self', ar: 'تصدير الصفحة كملف PDF مع إعدادات الهوامش والاتجاه.', en: 'Exports active page to PDF with layout options or opens print dialog.' },
+    { cat: 'capture', sig: 'await win.cookies(url) / setCookie(map) / deleteCookies(name) / clearBrowsingData(kind)', ret: 'Future / self', ar: 'قراءة وتعديل وحذف الكوكيز ومسح الكاش وبيانات التصفح.', en: 'Inspects, updates, and deletes cookies and browser storage.' },
+    { cat: 'capture', sig: 'win.watchFolder(dir, cb) / win.unwatchFolder()', ret: 'self', ar: 'مراقبة تغيرات المجلد لإعادة تحميل الواجهة تلقائياً أثناء التطوير.', en: 'Native folder watcher (Win32 / inotify / kqueue) for live reload.' },
+    { cat: 'security', sig: 'win.setTrustedOrigins(list) / setAllowedUrls(list) / setBlockExternal(b) / setSafeErrors(b)', ret: 'self', ar: 'تعديل سياسات عزل المصادر وقوائم الروابط وحماية رسائل الأخطاء.', en: 'Runtime security policy controls for origin, URL allowlist, and errors.' },
+    { cat: 'security', sig: 'win.onNavigate / onNewWindow / onPermission / onDownload / onFileDrop / onClose', ret: 'self', ar: 'معالجات أحداث النافذة والأذونات والتنزيلات القابلة للمنع.', en: 'Cancelable navigation, permission, download, drop, and lifecycle hooks.' },
+    { cat: 'osui', sig: 'webview.Menu / webview.buildMenu(items) / webview.Tray', ret: 'Menu / Tray', ar: 'بناء القوائم المنبثقة والقوائم الفرعية وأيقونات شريط النظام.', en: 'Declarative and imperative native OS menus and system tray icons.' },
+    { cat: 'osui', sig: 'webview.alert / confirm / messageBox / openFile / openFiles / saveFile / pickFolder / pickColor / notify', ret: 'String / Array / Bool', ar: 'حوارات النظام الأصلية للملفات والألوان والرسائل والإشعارات.', en: 'Native OS dialogs for messages, files, folders, colors, and alerts.' }
+  ];
+
+  const API_CATS = [
+    { id: 'all', ar: 'الكل', en: 'All' },
+    { id: 'module', ar: 'الوحدة', en: 'Module' },
+    { id: 'chrome', ar: 'النافذة والمظهر', en: 'Window Chrome' },
+    { id: 'content', ar: 'المحتوى والطلبات', en: 'Content & HTTP' },
+    { id: 'ipc', ar: 'التواصل IPC', en: 'IPC & Events' },
+    { id: 'capture', ar: 'الالتقاط والكوكيز', en: 'Capture & Cookies' },
+    { id: 'security', ar: 'الأمان والأحداث', en: 'Security & Hooks' },
+    { id: 'osui', ar: 'القوائم والحوارات', en: 'OS UI & Dialogs' }
+  ];
+
+  let activeApiCat = 'all';
+
+  function renderApiPills() {
+    const lang = document.documentElement.getAttribute('lang') || 'ar';
+    const host = document.getElementById('apiCategoryPills');
+    host.innerHTML = '';
+    API_CATS.forEach(c => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'api-pill' + (activeApiCat === c.id ? ' active' : '');
+      btn.textContent = lang === 'ar' ? c.ar : c.en;
+      btn.onclick = () => { activeApiCat = c.id; renderApiPills(); renderApiTable(); };
+      host.appendChild(btn);
+    });
+  }
+
+  function renderApiTable() {
+    const lang = document.documentElement.getAttribute('lang') || 'ar';
+    const q = (document.getElementById('apiFilterInput').value || '').trim().toLowerCase();
+    const tbody = document.getElementById('apiTableBody');
+    const filtered = API_ITEMS.filter(item => {
+      if (activeApiCat !== 'all' && item.cat !== activeApiCat) return false;
+      if (!q) return true;
+      return item.sig.toLowerCase().includes(q) ||
+             item.ar.toLowerCase().includes(q) ||
+             item.en.toLowerCase().includes(q) ||
+             item.ret.toLowerCase().includes(q);
+    });
+    tbody.innerHTML = filtered.map(item => `
+      <tr>
+        <td><code>${escapeHtml(item.sig)}</code></td>
+        <td><span class="ret-badge">${escapeHtml(item.ret)}</span></td>
+        <td>${escapeHtml(lang === 'ar' ? item.ar : item.en)}</td>
+      </tr>
+    `).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // Clean token highlighter for Zera & Bash snippets (no external library needed)
+  function highlightCodeBlocks() {
+    const kwRx = /\b(import|from|as|async|await|fn|let|const|class|of|if|elif|else|for|in|while|match|case|default|return|try|catch|throw|new|end|sudo)\b/g;
+    const biRx = /\b(True|False|Null|webview|asyncio|json|window|document|Promise|zpm|zera)\b/g;
+
+    document.querySelectorAll('pre.code-body').forEach(pre => {
+      const raw = pre.textContent;
+      const lang = pre.getAttribute('data-lang') || 'zera';
+      const lines = raw.split('\n').map(line => {
+        // Split inline comment when cleanly outside quotes
+        let codePart = line, comPart = '';
+        const hashIdx = findCommentHash(line);
+        if (hashIdx >= 0) {
+          codePart = line.slice(0, hashIdx);
+          comPart = line.slice(hashIdx);
+        }
+        // Tokenize strings (`...`, "...", '...') without touching tags prematurely
+        let out = '';
+        let i = 0;
+        while (i < codePart.length) {
+          const ch = codePart[i];
+          if (ch === '"' || ch === "'" || ch === '`') {
+            const q = ch;
+            let j = i + 1;
+            while (j < codePart.length) {
+              if (codePart[j] === '\\') { j += 2; continue; }
+              if (codePart[j] === q) { j++; break; }
+              j++;
+            }
+            out += '<span class="tok-str">' + escapeHtml(codePart.slice(i, j)) + '</span>';
+            i = j;
+          } else {
+            let j = i;
+            while (j < codePart.length && !`"'` .includes(codePart[j]) && codePart[j] !== '`') j++;
+            let chunk = escapeHtml(codePart.slice(i, j));
+            if (lang === 'zera' || lang === 'bash') {
+              chunk = chunk.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+              chunk = chunk.replace(kwRx, '<span class="tok-kw">$1</span>');
+              chunk = chunk.replace(biRx, '<span class="tok-bi">$1</span>');
+              chunk = chunk.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\s*\()/g, '<span class="tok-fn">$1</span>');
+            }
+            out += chunk;
+            i = j;
+          }
+        }
+        if (comPart) {
+          out += '<span class="tok-com">' + escapeHtml(comPart) + '</span>';
+        }
+        return out;
+      });
+      pre.innerHTML = lines.join('\n');
+    });
+  }
+
+  function findCommentHash(line) {
+    let quote = null;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote) {
+        if (c === '\\') { i++; continue; }
+        if (c === quote) quote = null;
+      } else {
+        if (c === '"' || c === "'" || c === '`') quote = c;
+        else if (c === '#' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) return i;
+      }
+    }
+    return -1;
+  }
+
   function setLang(lang) {
-    const html = document.documentElement;
-    html.setAttribute('lang', lang);
-    html.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-    try { localStorage.setItem('zera_wv_docs_lang', lang); } catch (_) {}
+    document.documentElement.setAttribute('lang', lang);
+    document.documentElement.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+    const gs = document.getElementById('globalSearch');
+    const af = document.getElementById('apiFilterInput');
+    if (gs) gs.placeholder = lang === 'ar' ? 'ابحث في التوثيق والدوال...' : 'Search documentation & API...';
+    if (af) af.placeholder = lang === 'ar' ? 'تصفية الدوال... (مثل screenshot أو bind)' : 'Filter API... (e.g. screenshot, bind, sandbox)';
+    try { localStorage.setItem('zera_wv_lang', lang); } catch (_) {}
+    renderApiPills();
+    renderApiTable();
   }
 
   function toggleLang() {
@@ -927,49 +1647,113 @@ asyncio.run(main())</pre>
   }
 
   function toggleTheme() {
-    const html = document.documentElement;
-    const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    html.setAttribute('data-theme', next);
-    try { localStorage.setItem('zera_wv_docs_theme', next); } catch (_) {}
+    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('zera_wv_theme', next); } catch (_) {}
   }
 
-  function toggleMenu() {
+  function toggleMobileSidebar() {
     document.getElementById('sidebar').classList.toggle('open');
   }
 
-  function filterNav(query) {
+  function switchOs(id, btn) {
+    document.querySelectorAll('.os-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.os-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('os-' + id).classList.add('active');
+  }
+
+  function switchDemoTab(tab, btn) {
+    document.querySelectorAll('.demo-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('demo-ui').classList.toggle('hidden', tab !== 'ui');
+    document.getElementById('demo-code').classList.toggle('hidden', tab !== 'code');
+  }
+
+  let simCount = 1;
+  function simBridge(kind) {
+    const log = document.getElementById('demoLog');
+    if (kind === 'save') {
+      log.textContent = '→ Invoking Zera async fn saveNote()...';
+      setTimeout(() => {
+        log.textContent = '✓ Promise resolved from Zera VM: { "saved": true, "rev": ' + (simCount++) + ' }';
+      }, 180);
+    } else {
+      log.textContent = '✓ await win.eval("document.title") => "Demo"';
+    }
+  }
+
+  function handleSearch(query) {
     const q = (query || '').trim().toLowerCase();
-    document.querySelectorAll('.nav-link').forEach(a => {
-      const match = !q || a.textContent.toLowerCase().includes(q);
-      a.style.display = match ? 'block' : 'none';
+    document.querySelectorAll('.nav-item').forEach(a => {
+      a.style.display = (!q || a.textContent.toLowerCase().includes(q)) ? 'flex' : 'none';
     });
+    if (q) {
+      document.getElementById('apiFilterInput').value = query;
+      renderApiTable();
+    }
   }
 
-  function copyCode(btn) {
-    const pre = btn.closest('.code-wrap').querySelector('pre');
-    if (!pre) return;
-    navigator.clipboard.writeText(pre.textContent).then(() => {
-      const orig = btn.textContent;
+  function copyText(txt, btn) {
+    navigator.clipboard.writeText(txt).then(() => {
+      const prev = btn.textContent;
       btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = orig; }, 1200);
+      setTimeout(() => { btn.textContent = prev; }, 1200);
     });
   }
 
-  // Highlight active section on scroll & close mobile drawer on click
-  document.querySelectorAll('.nav-link').forEach(a => {
-    a.addEventListener('click', () => {
+  function copyPre(btn) {
+    const pre = btn.closest('.code-card').querySelector('pre');
+    if (pre) copyText(pre.textContent, btn);
+  }
+
+  function openLightbox(src) {
+    document.getElementById('lightboxImg').src = src;
+    document.getElementById('lightbox').classList.add('open');
+  }
+
+  // Scroll-spy for Sidebar & Right TOC + Keyboard Search Shortcut '/'
+  function initScrollSpy() {
+    const sections = Array.from(document.querySelectorAll('section.doc-sec'));
+    const navLinks = Array.from(document.querySelectorAll('.nav-item'));
+    const tocLinks = Array.from(document.querySelectorAll('.toc-link'));
+
+    const update = () => {
+      let currentId = sections[0]?.id;
+      const offset = 120;
+      for (const s of sections) {
+        if (s.getBoundingClientRect().top <= offset) currentId = s.id;
+      }
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + currentId));
+      tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + currentId));
+    };
+    window.addEventListener('scroll', update, { passive: true });
+    update();
+
+    navLinks.forEach(a => a.addEventListener('click', () => {
       document.getElementById('sidebar').classList.remove('open');
+    }));
+
+    window.addEventListener('keydown', e => {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT') {
+        e.preventDefault();
+        document.getElementById('globalSearch').focus();
+      } else if (e.key === 'Escape') {
+        document.getElementById('lightbox').classList.remove('open');
+      }
     });
-  });
+  }
 
   try {
-    const savedLang = localStorage.getItem('zera_wv_docs_lang');
-    const savedTheme = localStorage.getItem('zera_wv_docs_theme');
-    if (savedLang === 'en' || savedLang === 'ar') setLang(savedLang);
-    if (savedTheme === 'light' || savedTheme === 'dark') {
-      document.documentElement.setAttribute('data-theme', savedTheme);
-    }
-  } catch (_) {}
+    const savedL = localStorage.getItem('zera_wv_lang');
+    const savedT = localStorage.getItem('zera_wv_theme');
+    if (savedT === 'light' || savedT === 'dark') document.documentElement.setAttribute('data-theme', savedT);
+    setLang(savedL === 'en' ? 'en' : 'ar');
+  } catch (_) {
+    setLang('ar');
+  }
+  highlightCodeBlocks();
+  initScrollSpy();
 </script>
 </body>
 </html>

@@ -319,6 +319,18 @@ async fn main():
     frWin.setResizable(True)
     frWin.close()
 
+    # 10d. Subframe (<iframe>) IPC isolation guard
+    win.exec(`(() => {
+        const f = document.createElement('iframe');
+        f.id = 'isolatedSubframe';
+        f.srcdoc = '<script>window.__ifHasZera = Boolean(window.zera); Promise.resolve().then(() => window.add(1, 2)).then(v => { window.__ifRes = "LEAK:" + v; }).catch(e => { window.__ifRes = String(e); });<\/script>';
+        document.body.appendChild(f);
+    })();`)
+    let ifRes = await waitUntil(win, "(() => { const f = document.getElementById('isolatedSubframe'); return (f && f.contentWindow && f.contentWindow.__ifRes) ? f.contentWindow.__ifRes : null; })()")
+    let ifHasZera = await win.eval("Boolean(document.getElementById('isolatedSubframe').contentWindow.__ifHasZera)")
+    assert.isFalse(ifHasZera)
+    assert.isTrue(ifRes.contains("disabled inside iframes"))
+
     let serveDir = path.join("tests", "_e2e_site")
     dir.create(serveDir, True)
     fs.write(path.join(serveDir, "index.html"), "<!DOCTYPE html><html><head><title>Served Site</title></head><body><div id='msg'>init</div><script>fetch('/data.json').then(r=>r.json()).then(d=>{ window.__siteData = d; document.getElementById('msg').textContent = d.name; });</script></body></html>")

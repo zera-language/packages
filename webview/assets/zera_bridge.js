@@ -1,4 +1,6 @@
 (function () {
+    // Isolate nested iframes by default: never expose the Zera bridge inside subframes.
+    if (window.self !== window.top) return;
     if (window.zera) return;
 
     var listeners = Object.create(null);

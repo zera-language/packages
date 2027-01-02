@@ -12,6 +12,7 @@ Official package repository and registry index (`index.json`) for the **Zera Pro
 | Package | Version | Type | Description |
 | :--- | :--- | :--- | :--- |
 | [`raylib/`](raylib/) | `1.0.0` | Native C + Zera | Modular [raylib](https://www.raylib.com/) 5.5 binding for 2D/3D graphics, input, audio, text, shapes, and models, including 6 complete games and a 3D showcase under [`raylib/examples/`](raylib/examples/). |
+| [`webview/`](webview/) | `1.1.0` | Native C++/ObjC++ + Zera | Desktop WebView framework (`WebView2` / `WebKitGTK` / `WKWebView`) with `async/await` event loop integration, sandboxed IPC, OS dialogs/menus/tray, and [Bilingual Guide (AR/EN)](docs/webview/index.html) under [`webview/docs/`](webview/docs/index.html). |
 
 ---
 

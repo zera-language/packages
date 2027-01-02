@@ -1,4 +1,5 @@
 #include "wv_runtime.h"
+#include "wv_backend.h"
 
 #ifdef _WIN32
 #include <commdlg.h>
@@ -36,6 +37,9 @@ struct MenuEntry {
     GtkWidget* gtkMenu = nullptr;
     std::unordered_map<int64_t, GtkWidget*> gtkItems;
     bool syncingCheck = false;
+#elif defined(__APPLE__)
+    void* macMenu = nullptr;
+    std::unordered_map<int64_t, void*> macItems;
 #endif
 };
 
@@ -50,6 +54,8 @@ struct TrayEntry {
     HICON           hicon = nullptr;
     HICON           ownedIcon = nullptr;
     NOTIFYICONDATAW nid{};
+#elif defined(__APPLE__)
+    void*           macTray = nullptr;
 #endif
 };
 
@@ -90,6 +96,12 @@ static void destroyMenuEntry(int64_t id) {
             me->gtkMenu = nullptr;
         }
         me->gtkItems.clear();
+#elif defined(__APPLE__)
+        if (me->macMenu) {
+            wvMacMenuDestroy(me->macMenu);
+            me->macMenu = nullptr;
+        }
+        me->macItems.clear();
 #endif
     }
     g_menus.erase(it);
@@ -173,6 +185,24 @@ static void destroyTrayEntry(int64_t id) {
     g_trays.erase(it);
 }
 
+#ifdef __APPLE__
+void wvOsUiInvokeMenuCmd(int64_t cmdId) {
+    dispatchMenuCmd(cmdId);
+}
+
+void wvOsUiSyncCheckMenu(int64_t cmdId, bool checked) {
+    zeraValue arg = zera_valBool(checked);
+    dispatchMenuCmd(cmdId, 1, &arg);
+}
+
+void wvOsUiInvokeTrayClick(int64_t trayId) {
+    auto it = g_trays.find(trayId);
+    if (it != g_trays.end() && it->second && rt().vm && it->second->onClickPin >= 0) {
+        wvCallPin(rt().vm, it->second->onClickPin, 0, nullptr);
+    }
+}
+#endif
+
 static std::vector<std::wstring> parseFilterString(zeraValue opts) {
     std::vector<std::wstring> out;
     if (!zera_isMap(opts)) return out;
@@ -233,10 +263,17 @@ static void destroyTrayEntry(int64_t id) {
     if (te) {
         te->active = false;
         wvUnpin(rt().vm, te->onClickPin);
+#ifdef __APPLE__
+        if (te->macTray) {
+            wvMacTrayDestroy(te->macTray);
+            te->macTray = nullptr;
+        }
+#endif
     }
     g_trays.erase(it);
 }
 
+#ifdef __linux__
 static bool runSubprocess(const std::vector<std::string>& argv, std::string* outStdout, int* outExit = nullptr) {
     if (argv.empty()) return false;
     int pipefd[2] = { -1, -1 };
@@ -286,7 +323,6 @@ static bool runSubprocess(const std::vector<std::string>& argv, std::string* out
     return code == 0;
 }
 
-#ifdef __linux__
 static GtkWindow* resolveOwnerGtkWindow(zeraValue opts) {
     if (zera_isMap(opts)) {
         zeraValue wv = ZERA_NULL_VAL;
@@ -328,22 +364,7 @@ static void onGtkCheckMenuToggled(GtkCheckMenuItem* item, gpointer userData) {
 static void freeGtkMenuCookie(gpointer data, GClosure* /*closure*/) {
     delete static_cast<GtkMenuItemCookie*>(data);
 }
-#endif
-
-#ifdef __APPLE__
-static std::string appleScriptQuote(const std::string& s) {
-    std::string out = "\"";
-    for (char c : s) {
-        if (c == '\\') out += "\\\\";
-        else if (c == '"') out += "\\\"";
-        else if (c == '\n') out += "\\n";
-        else if (c == '\r') out += "\\r";
-        else out.push_back(c);
-    }
-    out.push_back('"');
-    return out;
-}
-#endif
+#endif // __linux__
 
 #endif // _WIN32
 
@@ -406,9 +427,7 @@ static bool fnAlert(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
 #elif defined(__APPLE__)
-    std::string script = "display dialog " + appleScriptQuote(msg) +
-                         " with title " + appleScriptQuote(title) + " buttons {\"OK\"} default button 1";
-    runSubprocess({ "osascript", "-e", script }, nullptr);
+    wvMacMessageBox(title, msg, "info", "ok");
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -433,13 +452,7 @@ static bool fnConfirm(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     gtk_widget_destroy(dlg);
     res = (r == GTK_RESPONSE_YES);
 #elif defined(__APPLE__)
-    std::string script = "button returned of (display dialog " + appleScriptQuote(msg) +
-                         " with title " + appleScriptQuote(title) +
-                         " buttons {\"No\", \"Yes\"} default button \"Yes\")";
-    std::string outStr;
-    if (runSubprocess({ "osascript", "-e", script }, &outStr)) {
-        res = (outStr == "Yes");
-    }
+    res = (wvMacMessageBox(title, msg, "question", "yesNo") == "yes");
 #endif
     *out = zera_valBool(res);
     return true;
@@ -502,21 +515,7 @@ static bool fnMessageBox(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     else if (r == 101) result = "retry";
     else result = "ok";
 #elif defined(__APPLE__)
-    std::string btnList = "{\"OK\"}";
-    if      (buttons == "okCancel")    btnList = "{\"Cancel\", \"OK\"}";
-    else if (buttons == "yesNo")       btnList = "{\"No\", \"Yes\"}";
-    else if (buttons == "yesNoCancel") btnList = "{\"Cancel\", \"No\", \"Yes\"}";
-    else if (buttons == "retryCancel") btnList = "{\"Cancel\", \"Retry\"}";
-    std::string script = "button returned of (display dialog " + appleScriptQuote(msg) +
-                         " with title " + appleScriptQuote(title) + " buttons " + btnList + ")";
-    std::string outStr;
-    if (runSubprocess({ "osascript", "-e", script }, &outStr)) {
-        std::string low = outStr;
-        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        result = low;
-    } else {
-        result = "cancel";
-    }
+    result = wvMacMessageBox(title, msg, type, buttons);
 #endif
     *out = zera_valString(vm, result.data(), static_cast<int>(result.size()));
     return true;
@@ -709,53 +708,47 @@ static bool runFileDialog(zeraVM* vm, zeraValue opts, bool saveMode, bool multi,
     gtk_widget_destroy(dlg);
     return true;
 #elif defined(__APPLE__)
-    std::string title = wvMapStr(opts, "title", "");
-    std::string promptClause = title.empty() ? "" : (" with prompt " + appleScriptQuote(title));
-    std::string script;
-    if (folder) {
-        script = "POSIX path of (choose folder" + promptClause + ")";
-    } else if (saveMode) {
-        std::string defName = wvMapStr(opts, "defaultName", "");
-        std::string nameClause = defName.empty() ? "" : (" default name " + appleScriptQuote(defName));
-        script = "POSIX path of (choose file name" + promptClause + nameClause + ")";
-    } else if (multi) {
-        script = "set sel to (choose file" + promptClause + " with multiple selections allowed)\n"
-                 "set out to \"\"\n"
-                 "repeat with f in sel\n"
-                 "  set out to out & POSIX path of f & linefeed\n"
-                 "end repeat\n"
-                 "return out";
-    } else {
-        script = "POSIX path of (choose file" + promptClause + ")";
+    std::string title   = wvMapStr(opts, "title", "");
+    std::string defDir  = wvMapStr(opts, "defaultDir", "");
+    std::string defName = wvMapStr(opts, "defaultName", "");
+    std::vector<std::string> exts;
+    zeraValue filters = ZERA_NULL_VAL;
+    if (zera_isMap(opts) && zera_mapGetStr(opts, "filters", &filters) && zera_isArray(filters)) {
+        int fc = zera_arrayLength(filters);
+        for (int i = 0; i < fc; i++) {
+            zeraValue fi = zera_arrayGet(filters, i);
+            zeraValue ea = ZERA_NULL_VAL;
+            if (zera_isMap(fi) && zera_mapGetStr(fi, "extensions", &ea) && zera_isArray(ea)) {
+                int ec = zera_arrayLength(ea);
+                for (int j = 0; j < ec; j++) {
+                    zeraValue ev = zera_arrayGet(ea, j);
+                    if (zera_isString(ev)) {
+                        const char* es = zera_asCString(ev);
+                        if (es && *es && std::strcmp(es, "*") != 0) exts.emplace_back(es);
+                    }
+                }
+            }
+        }
     }
-
-    std::string outStr;
-    bool ok = runSubprocess({ "osascript", "-e", script }, &outStr);
-    if (!ok || outStr.empty()) {
+    std::vector<std::string> picked;
+    if (!wvMacFileDialog(title, defDir, defName, exts, saveMode, multi, folder, picked) || picked.empty()) {
         *out = multi ? zera_valArray(vm) : ZERA_NULL_VAL;
         return true;
     }
     if (multi && !saveMode) {
         zeraValue arr = zera_valArray(vm);
         zera_push(vm, arr);
-        size_t pos = 0;
-        while (pos < outStr.size()) {
-            size_t nl = outStr.find('\n', pos);
-            std::string line = (nl == std::string::npos) ? outStr.substr(pos) : outStr.substr(pos, nl - pos);
-            if (!line.empty()) {
-                zeraValue sv = zera_valString(vm, line.data(), static_cast<int>(line.size()));
-                zera_push(vm, sv);
-                zera_arrayAppend(vm, arr, sv);
-                zera_pop(vm);
-            }
-            if (nl == std::string::npos) break;
-            pos = nl + 1;
+        for (const auto& p : picked) {
+            zeraValue sv = zera_valString(vm, p.data(), static_cast<int>(p.size()));
+            zera_push(vm, sv);
+            zera_arrayAppend(vm, arr, sv);
+            zera_pop(vm);
         }
         zera_pop(vm);
         *out = arr;
         return true;
     }
-    *out = zera_valString(vm, outStr.data(), static_cast<int>(outStr.size()));
+    *out = zera_valString(vm, picked[0].data(), static_cast<int>(picked[0].size()));
     return true;
 #else
     (void)opts; (void)saveMode; (void)folder;
@@ -829,15 +822,10 @@ static bool fnPickColor(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     }
     gtk_widget_destroy(dlg);
 #elif defined(__APPLE__)
-    std::string outStr;
-    if (runSubprocess({ "osascript", "-e", "set c to choose color\nreturn (item 1 of c as text) & \",\" & (item 2 of c as text) & \",\" & (item 3 of c as text)" }, &outStr)) {
-        unsigned int r16 = 0, g16 = 0, b16 = 0;
-        if (std::sscanf(outStr.c_str(), "%u,%u,%u", &r16, &g16, &b16) == 3) {
-            char buf[16];
-            std::snprintf(buf, sizeof(buf), "#%02x%02x%02x", r16 / 257u, g16 / 257u, b16 / 257u);
-            *out = zera_valCString(vm, buf);
-            return true;
-        }
+    std::string outHex;
+    if (wvMacPickColor(wvMapStr(opts, "initial", ""), outHex)) {
+        *out = zera_valCString(vm, outHex.c_str());
+        return true;
     }
 #else
     (void)opts;
@@ -880,6 +868,8 @@ static bool fnMenuCreate(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraValu
     entry->hmenu = CreatePopupMenu();
 #elif defined(__linux__)
     entry->gtkMenu = gtk_menu_new();
+#elif defined(__APPLE__)
+    entry->macMenu = wvMacMenuCreate();
 #endif
     int64_t id = entry->id;
     g_menus[id] = std::move(entry);
@@ -920,6 +910,10 @@ static bool fnMenuAddItem(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
         gtk_widget_show(item);
         me->gtkItems[cmd] = item;
     }
+#elif defined(__APPLE__)
+    if (me->macMenu) {
+        me->macItems[cmd] = wvMacMenuAddItem(me->macMenu, cmd, label, false, false);
+    }
 #endif
     *out = zera_valInt(vm, cmd);
     return true;
@@ -952,6 +946,10 @@ static bool fnMenuAddCheckItem(zeraVM* vm, int argc, zeraValue* args, zeraValue*
         gtk_widget_show(item);
         me->gtkItems[cmd] = item;
     }
+#elif defined(__APPLE__)
+    if (me->macMenu) {
+        me->macItems[cmd] = wvMacMenuAddItem(me->macMenu, cmd, label, true, checked);
+    }
 #else
     (void)checked;
 #endif
@@ -977,6 +975,11 @@ static bool fnMenuSetChecked(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(it->second), checked ? TRUE : FALSE);
         me->syncingCheck = false;
     }
+#elif defined(__APPLE__)
+    auto it = me->macItems.find(cmd);
+    if (it != me->macItems.end() && it->second) {
+        wvMacMenuSetChecked(it->second, checked);
+    }
 #else
     (void)checked;
 #endif
@@ -995,6 +998,8 @@ static bool fnMenuAddSeparator(zeraVM* vm, int /*argc*/, zeraValue* args, zeraVa
         gtk_menu_shell_append(GTK_MENU_SHELL(me->gtkMenu), sep);
         gtk_widget_show(sep);
     }
+#elif defined(__APPLE__)
+    if (me->macMenu) wvMacMenuAddSeparator(me->macMenu);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1018,6 +1023,10 @@ static bool fnMenuAddSubmenu(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
         gtk_menu_item_set_submenu(GTK_MENU_ITEM(item), child->gtkMenu);
         gtk_menu_shell_append(GTK_MENU_SHELL(parent->gtkMenu), item);
         gtk_widget_show(item);
+    }
+#elif defined(__APPLE__)
+    if (parent->macMenu && child->macMenu) {
+        wvMacMenuAddSubmenu(parent->macMenu, label, child->macMenu);
     }
 #endif
     *out = ZERA_NULL_VAL;
@@ -1052,6 +1061,19 @@ static bool fnMenuPopup(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         gtk_widget_show_all(me->gtkMenu);
         gtk_menu_popup_at_pointer(GTK_MENU(me->gtkMenu), nullptr);
     }
+#elif defined(__APPLE__)
+    WinEntry* owner = nullptr;
+    if (argc >= 2 && !zera_isNull(args[1])) {
+        int64_t wid = 0;
+        if (zera_isHandle(args[1], kWinHandleTag)) {
+            auto* box = static_cast<WinHandleBox*>(zera_asHandleData(args[1]));
+            wid = box ? box->id : 0;
+        } else {
+            zera_tryAsInt(args[1], &wid);
+        }
+        owner = wvFindWindow(wid);
+    }
+    wvMacMenuPopup(me->macMenu, owner);
 #else
     (void)argc;
 #endif
@@ -1137,6 +1159,8 @@ static bool fnTrayCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     std::wcsncpy(te->nid.szTip, wt.c_str(), _countof(te->nid.szTip) - 1);
 
     Shell_NotifyIconW(NIM_ADD, &te->nid);
+#elif defined(__APPLE__)
+    te->macTray = wvMacTrayCreate(te->id, tooltip, iconPath);
 #else
     (void)iconPath;
 #endif
@@ -1176,6 +1200,8 @@ static bool fnTraySetIcon(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     te->nid.uFlags = NIF_ICON;
     te->nid.hIcon = hIcon;
     Shell_NotifyIconW(NIM_MODIFY, &te->nid);
+#elif defined(__APPLE__)
+    wvMacTraySetIcon(te->macTray, path);
 #else
     (void)path;
 #endif
@@ -1195,6 +1221,8 @@ static bool fnTraySetTooltip(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
     std::memset(te->nid.szTip, 0, sizeof(te->nid.szTip));
     std::wcsncpy(te->nid.szTip, wvUtf8ToWide(tip).c_str(), _countof(te->nid.szTip) - 1);
     Shell_NotifyIconW(NIM_MODIFY, &te->nid);
+#elif defined(__APPLE__)
+    wvMacTraySetTooltip(te->macTray, tip);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1206,10 +1234,16 @@ static bool fnTraySetMenu(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     if (!te) return false;
     if (zera_isNull(args[1])) {
         te->menuId = 0;
+#ifdef __APPLE__
+        wvMacTraySetMenu(te->macTray, nullptr);
+#endif
     } else {
         MenuEntry* me = requireMenu(vm, args[1], "tray.setMenu");
         if (!me) return false;
         te->menuId = me->id;
+#ifdef __APPLE__
+        wvMacTraySetMenu(te->macTray, me->macMenu);
+#endif
     }
     *out = ZERA_NULL_VAL;
     return true;
@@ -1246,9 +1280,7 @@ static bool fnTrayNotify(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
 #elif defined(__linux__)
     runSubprocess({ "notify-send", title, msg }, nullptr);
 #elif defined(__APPLE__)
-    std::string script = "display notification " + appleScriptQuote(msg) +
-                         " with title " + appleScriptQuote(title);
-    runSubprocess({ "osascript", "-e", script }, nullptr);
+    wvMacNotify(title, msg);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1313,9 +1345,7 @@ static bool fnNotify(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     *out = zera_valBool(runSubprocess({ "notify-send", title, body }, nullptr));
     return true;
 #elif defined(__APPLE__)
-    std::string script = "display notification " + appleScriptQuote(body) +
-                         " with title " + appleScriptQuote(title);
-    *out = zera_valBool(runSubprocess({ "osascript", "-e", script }, nullptr));
+    *out = zera_valBool(wvMacNotify(title, body));
     return true;
 #else
     *out = zera_valBool(false);
@@ -1395,8 +1425,7 @@ static bool fnFocusWindow(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     for (const auto& kv : rt().windows) {
         WinEntry* w = kv.second.get();
         if (w && !w->closed && w->title == title) {
-            runSubprocess({ "osascript", "-e", "tell application \"System Events\" to set frontmost of the first process whose unix id is " + std::to_string(getpid()) + " to true" }, nullptr);
-            *out = zera_valBool(true);
+            *out = zera_valBool(wvMacFocusWindow(w));
             return true;
         }
     }
