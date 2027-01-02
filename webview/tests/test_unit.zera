@@ -42,6 +42,7 @@ let win = new webview.Window({
 
 assert.isTrue(win instanceof webview.Window)
 assert.isTrue(win instanceof webview.WebSurface)
+assert.notNull(win._handle)
 assert.isFalse(win.isClosed())
 assert.isFalse(win.isVisible())
 assert.equal(win.title(), "Unit Window")

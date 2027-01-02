@@ -841,17 +841,18 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         }
     }
 
+    int64_t id = entry->id;
+    WinEntry* rawEntry = entry.get();
+    rt().windows[id] = std::move(entry);
+
     webview_set_title(w, title.c_str());
     webview_set_size(w, width, height, resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
     if (!rt().bridgeJs.empty()) {
         webview_init(w, rt().bridgeJs.c_str());
     }
 
-    wvBackendInitWindow(entry.get(), opts, minW, minH, maxW, maxH,
+    wvBackendInitWindow(rawEntry, opts, minW, minH, maxW, maxH,
                         frameless, resizable, darkMode, alwaysOnTop, fullscreen, visible);
-
-    int64_t id = entry->id;
-    rt().windows[id] = std::move(entry);
 
     webview_dispatch(w, onWebViewReadyDispatch, reinterpret_cast<void*>(static_cast<intptr_t>(id)));
 

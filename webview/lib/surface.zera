@@ -6,7 +6,8 @@ import path
 import "./utils" as utils
 
 class WebSurface:
-    protected _id, _handle, _events, _safeErrors
+    protected _id, _events, _safeErrors
+    public _handle
 
     init(id, handle, safeErrors = False):
         self._id         = id
