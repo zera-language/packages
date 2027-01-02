@@ -277,6 +277,30 @@ async fn main():
     assert.equal(await waitUntil(declWin, "window.__declRes ?? null"), "pong:7")
     declWin.close()
 
+    # 10c. Frameless + resizable maximize bounds respect taskbar work area
+    let frWin = new webview.Window({
+        "title": "Frameless E2E",
+        "width": 500,
+        "height": 360,
+        "frameless": True,
+        "resizable": True,
+        "visible": False
+    })
+    await frWin.ready()
+    let frScr = frWin.screen()
+    frWin.maximize()
+    await asyncio.sleep(60)
+    assert.isTrue(frWin.isMaximized())
+    let frMaxSize = frWin.size()
+    assert.isTrue(frMaxSize["width"] <= frScr["workWidth"])
+    assert.isTrue(frMaxSize["height"] <= frScr["workHeight"])
+    frWin.restore()
+    await asyncio.sleep(40)
+    assert.isFalse(frWin.isMaximized())
+    frWin.setResizable(False)
+    frWin.setResizable(True)
+    frWin.close()
+
     let serveDir = path.join("tests", "_e2e_site")
     dir.create(serveDir, True)
     fs.write(path.join(serveDir, "index.html"), "<!DOCTYPE html><html><head><title>Served Site</title></head><body><div id='msg'>init</div><script>fetch('/data.json').then(r=>r.json()).then(d=>{ window.__siteData = d; document.getElementById('msg').textContent = d.name; });</script></body></html>")

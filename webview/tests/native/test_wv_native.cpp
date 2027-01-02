@@ -1,4 +1,5 @@
 #include "../../src/wv_security.h"
+#include "../../src/wv_win32_frameless.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -103,11 +104,63 @@ static void testNavigationPolicy() {
     CHECK(!isNavigationAllowedUrl(false, allow, mapped, "http://localhost:3000/"));
 }
 
+#ifdef _WIN32
+static void testFramelessWin32GeometryAndStyles() {
+    using namespace zwv::win32;
+
+    /* 1. computeWindowStyle preserves resize/Aero Snap capabilities for frameless+resizable */
+    LONG_PTR sRes = computeWindowStyle(WS_OVERLAPPEDWINDOW, true, true);
+    CHECK((sRes & WS_POPUP) != 0);
+    CHECK((sRes & WS_CAPTION) == 0);
+    CHECK((sRes & WS_THICKFRAME) != 0);
+    CHECK((sRes & WS_MAXIMIZEBOX) != 0);
+    CHECK((sRes & WS_MINIMIZEBOX) != 0);
+    CHECK((sRes & WS_SYSMENU) != 0);
+
+    /* frameless + non-resizable strips thickframe & maximizebox */
+    LONG_PTR sFixed = computeWindowStyle(sRes, true, false);
+    CHECK((sFixed & WS_THICKFRAME) == 0);
+    CHECK((sFixed & WS_MAXIMIZEBOX) == 0);
+    CHECK((sFixed & WS_MINIMIZEBOX) != 0);
+
+    /* Decorated toggle restores caption + overlapped */
+    LONG_PTR sDeco = computeWindowStyle(sFixed, false, true);
+    CHECK((sDeco & WS_POPUP) == 0);
+    CHECK((sDeco & WS_CAPTION) != 0);
+    CHECK((sDeco & WS_THICKFRAME) != 0);
+
+    /* 2. Work-area maximize bounds exclude taskbar (supports secondary monitors too) */
+    RECT mon = { 1920, 0, 3840, 1080 };
+    RECT work = { 1920, 40, 3840, 1032 };
+    POINT maxPos{}, maxSize{};
+    computeWorkAreaMaxBounds(mon, work, maxPos, maxSize);
+    CHECK(maxPos.x == 0 && maxPos.y == 40);
+    CHECK(maxSize.x == 1920 && maxSize.y == 992);
+
+    /* 3. Edge/corner hit-test across all 8 borders + interior client */
+    RECT wr = { 100, 200, 900, 800 };
+    const int b = 8;
+    CHECK(framelessEdgeHitTest(102, 202, wr, b) == HTTOPLEFT);
+    CHECK(framelessEdgeHitTest(897, 202, wr, b) == HTTOPRIGHT);
+    CHECK(framelessEdgeHitTest(102, 797, wr, b) == HTBOTTOMLEFT);
+    CHECK(framelessEdgeHitTest(897, 797, wr, b) == HTBOTTOMRIGHT);
+    CHECK(framelessEdgeHitTest(103, 500, wr, b) == HTLEFT);
+    CHECK(framelessEdgeHitTest(896, 500, wr, b) == HTRIGHT);
+    CHECK(framelessEdgeHitTest(500, 203, wr, b) == HTTOP);
+    CHECK(framelessEdgeHitTest(500, 796, wr, b) == HTBOTTOM);
+    CHECK(framelessEdgeHitTest(500, 500, wr, b) == HTCLIENT);
+    CHECK(framelessEdgeHitTest(102, 202, wr, 0) == HTCLIENT);
+}
+#endif
+
 int main() {
     testWildcardMatching();
     testJsIdentifierAndPathSafety();
     testOriginWhitelistPolicy();
     testNavigationPolicy();
+#ifdef _WIN32
+    testFramelessWin32GeometryAndStyles();
+#endif
     std::printf("[webview native] %d checks passed.\n", g_pass);
     return 0;
 }

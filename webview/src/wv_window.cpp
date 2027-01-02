@@ -1,5 +1,6 @@
 #include "wv_runtime.h"
 #include "wv_security.h"
+#include "wv_win32_frameless.h"
 
 #ifdef _WIN32
 #include <commctrl.h>
@@ -177,37 +178,13 @@ static void applyDarkMode(HWND hwnd, bool enabled) {
     }
 }
 
-static void applyFrameless(HWND hwnd, bool frameless, bool resizable) {
+static void syncWindowFrameStyle(HWND hwnd, bool frameless, bool resizable) {
     if (!hwnd) return;
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    if (frameless) {
-        style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
-        style |= WS_POPUP;
-    } else {
-        style &= ~WS_POPUP;
-        style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        if (resizable) {
-            style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
-        } else {
-            style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
-        }
-    }
-    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    LONG_PTR next = win32::computeWindowStyle(style, frameless, resizable);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, next);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-}
-
-static void applyResizable(HWND hwnd, bool resizable, bool frameless) {
-    if (!hwnd || frameless) return;
-    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    if (resizable) {
-        style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
-    } else {
-        style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
-    }
-    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 static void applyAlwaysOnTop(HWND hwnd, bool onTop) {
@@ -273,8 +250,48 @@ static LRESULT CALLBACK wvSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
 
     zeraVM* vm = rt().vm;
     switch (msg) {
+        case WM_NCCALCSIZE: {
+            if (e->frameless && !e->fullscreen && wParam == TRUE) {
+                auto* ncp = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                if (IsZoomed(hwnd)) {
+                    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    MONITORINFO mi{};
+                    mi.cbSize = sizeof(mi);
+                    if (GetMonitorInfoW(mon, &mi)) {
+                        ncp->rgrc[0] = mi.rcWork;
+                    }
+                }
+                return 0;
+            }
+            break;
+        }
+        case WM_NCHITTEST: {
+            if (e->frameless && e->resizable && !e->fullscreen && !IsZoomed(hwnd)) {
+                RECT wr{};
+                if (GetWindowRect(hwnd, &wr)) {
+                    int border = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                    if (border < 6) border = 6;
+                    LONG x = GET_X_LPARAM(lParam);
+                    LONG y = GET_Y_LPARAM(lParam);
+                    LRESULT hit = win32::framelessEdgeHitTest(x, y, wr, border);
+                    if (hit != HTCLIENT) return hit;
+                }
+            }
+            break;
+        }
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (e->frameless && !e->fullscreen) {
+                HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                if (GetMonitorInfoW(mon, &mi)) {
+                    win32::computeWorkAreaMaxBounds(mi.rcMonitor, mi.rcWork,
+                                                    mmi->ptMaxPosition, mmi->ptMaxSize);
+                }
+            } else {
+                DefSubclassProc(hwnd, msg, wParam, lParam);
+            }
             if (e->minWidth > 0) mmi->ptMinTrackSize.x = e->minWidth;
             if (e->minHeight > 0) mmi->ptMinTrackSize.y = e->minHeight;
             if (e->maxWidth > 0) mmi->ptMaxTrackSize.x = e->maxWidth;
@@ -1405,8 +1422,7 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
             (SetWindowSubclass(hwnd, wvSubclassProc, kSubclassId, static_cast<DWORD_PTR>(entry->id)) == TRUE);
         DragAcceptFiles(hwnd, TRUE);
 
-        if (frameless) applyFrameless(hwnd, true, resizable);
-        else if (!resizable) applyResizable(hwnd, false, false);
+        if (frameless || !resizable) syncWindowFrameStyle(hwnd, frameless, resizable);
         if (darkMode) applyDarkMode(hwnd, true);
         if (alwaysOnTop) applyAlwaysOnTop(hwnd, true);
 
@@ -1707,7 +1723,7 @@ static bool fnWinSetResizable(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     if (!zera_isBool(args[1])) return zera_throwError(vm, ZERA_ERR_TYPE, "setResizable expects Bool.");
     e->resizable = zera_asBool(args[1]);
 #ifdef _WIN32
-    applyResizable(e->hwnd, e->resizable, e->frameless);
+    syncWindowFrameStyle(e->hwnd, e->frameless, e->resizable);
 #endif
     *out = ZERA_NULL_VAL;
     return true;

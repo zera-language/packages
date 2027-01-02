@@ -75,10 +75,10 @@ $(TARGET): $(OBJS)
 $(BUILD_DIR)/wv_impl.o: $(SRC_DIR)/wv_impl.cpp $(SRC_DIR)/vendor/webview.h | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -w -c $< -o $@
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/wv_runtime.h $(SRC_DIR)/wv_security.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/wv_runtime.h $(SRC_DIR)/wv_security.h $(SRC_DIR)/wv_win32_frameless.h | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/test_wv_native$(if $(filter Windows_NT,$(OS)),.exe,): tests/native/test_wv_native.cpp $(SRC_DIR)/wv_security.h | $(BUILD_DIR)
+$(BUILD_DIR)/test_wv_native$(if $(filter Windows_NT,$(OS)),.exe,): tests/native/test_wv_native.cpp $(SRC_DIR)/wv_security.h $(SRC_DIR)/wv_win32_frameless.h | $(BUILD_DIR)
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -Werror $< -o $@
 
 test-native: $(BUILD_DIR)/test_wv_native$(if $(filter Windows_NT,$(OS)),.exe,)
