@@ -450,7 +450,7 @@ inline int json_parse_c(const char *s, size_t sz, const char *key, size_t keysz,
         return -1;
       } // fallthrough
     case JSON_STATE_STRING:
-      if (c < 32 || (c > 126 && c < 192)) {
+      if (c < 32 || (c > 127 && c < 192)) {
         return -1;
       } else if (c == '"') {
         action = JSON_ACTION_END;

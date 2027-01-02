@@ -52,6 +52,10 @@ async fn main():
         return a + b
     end)
 
+    win.bind("echoPayload", fn(payload):
+        return payload
+    end)
+
     win.bind("asyncDouble", async fn(x):
         await asyncio.sleep(20)
         return x * 2
@@ -94,10 +98,15 @@ async fn main():
     let hasBridge = await win.eval("Boolean(window.zera && typeof window.zera.call === 'function')")
     assert.isTrue(hasBridge)
 
-    # 3. Sync bind + complex data
+    # 3. Sync bind + complex data (including RFC 8259 DEL 0x7F character)
     win.exec("window.add(19, 23).then(v => { window.__syncRes = v; })")
     let syncRes = await waitUntil(win, "window.__syncRes ?? null")
     assert.equal(syncRes, 42)
+
+    win.exec("window.echoPayload({ text: '\\x7f', mixed: 'a\\x7fb\\x1b\\t\\r' }).then(v => { window.__delRes = v; })")
+    let delRes = await waitUntil(win, "window.__delRes ?? null")
+    assert.equal(delRes["text"], chr(127))
+    assert.equal(delRes["mixed"], "a" + chr(127) + "b" + chr(27) + "\t\r")
 
     # 4. Async Zera bind returning Future -> JS Promise
     win.exec("window.zera.call('asyncDouble', 21).then(v => { window.__asyncRes = v; })")
