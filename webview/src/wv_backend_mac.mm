@@ -401,6 +401,9 @@ void wvBackendGetSize(WinEntry* e, int& outW, int& outH) {
         }
     }
 }
+void wvBackendSetSize(WinEntry* e, int w, int h) {
+    if (e && e->wv) webview_set_size(e->wv, w, h, e->resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+}
 void wvBackendSetMinMaxSize(WinEntry* e) {
     @autoreleasepool {
         if (NSWindow* win = getMacWindow(e)) {

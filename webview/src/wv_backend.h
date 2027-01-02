@@ -54,6 +54,7 @@ void        wvBackendFocus(WinEntry* e);
 bool        wvBackendIsVisible(WinEntry* e);
 bool        wvBackendIsFocused(WinEntry* e);
 void        wvBackendGetSize(WinEntry* e, int& outW, int& outH);
+void        wvBackendSetSize(WinEntry* e, int w, int h);
 void        wvBackendSetMinMaxSize(WinEntry* e);
 void        wvBackendGetPosition(WinEntry* e, int& outX, int& outY);
 void        wvBackendSetPosition(WinEntry* e, int x, int y);

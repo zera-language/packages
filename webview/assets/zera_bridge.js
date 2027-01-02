@@ -83,7 +83,9 @@
         var el = ev.target;
         while (el && el !== document.documentElement) {
             if (el.hasAttribute && el.hasAttribute("data-zera-no-drag")) return;
+            if (el.closest && el.closest("button, a, input, select, textarea, [role='button'], [contenteditable='true']")) return;
             if (el.hasAttribute && el.hasAttribute("data-zera-drag")) {
+                ev.preventDefault();
                 startDrag();
                 return;
             }

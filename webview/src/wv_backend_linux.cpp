@@ -497,6 +497,9 @@ void wvBackendGetSize(WinEntry* e, int& outW, int& outH) {
     outW = e->width; outH = e->height;
     if (GtkWindow* gw = getLinuxWindow(e)) gtk_window_get_size(gw, &outW, &outH);
 }
+void wvBackendSetSize(WinEntry* e, int w, int h) {
+    if (e && e->wv) webview_set_size(e->wv, w, h, e->resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+}
 void wvBackendSetMinMaxSize(WinEntry* e) {
     GtkWindow* gw = getLinuxWindow(e);
     if (!gw) return;

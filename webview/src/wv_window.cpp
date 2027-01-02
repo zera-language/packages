@@ -994,7 +994,7 @@ static bool fnWinSetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     if (!wvExpectIntArg(vm, args[2], "setSize", &h)) return false;
     e->width = static_cast<int>(w);
     e->height = static_cast<int>(h);
-    webview_set_size(e->wv, e->width, e->height, e->resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+    wvBackendSetSize(e, e->width, e->height);
     *out = ZERA_NULL_VAL;
     return true;
 }

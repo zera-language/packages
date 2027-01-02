@@ -759,6 +759,7 @@ void wvBackendInitWindow(WinEntry* entry, zeraValue opts, int /*minW*/, int /*mi
     DragAcceptFiles(hwnd, TRUE);
 
     if (frameless || !resizable) syncWindowFrameStyle(hwnd, frameless, resizable);
+    if (frameless) wvBackendSetSize(entry, entry->width, entry->height);
     if (darkMode) applyDarkMode(hwnd, true);
     if (alwaysOnTop) applyAlwaysOnTop(hwnd, true);
 
@@ -949,6 +950,15 @@ void wvBackendGetSize(WinEntry* e, int& outW, int& outH) {
         outH = r.bottom - r.top;
     }
 }
+void wvBackendSetSize(WinEntry* e, int w, int h) {
+    if (!e || !e->wv) return;
+    if (e->frameless && e->hwnd && !e->fullscreen) {
+        // WM_NCCALCSIZE removes non-client chrome on frameless windows, so outer == client rect.
+        SetWindowPos(e->hwnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    } else {
+        webview_set_size(e->wv, w, h, e->resizable ? WEBVIEW_HINT_NONE : WEBVIEW_HINT_FIXED);
+    }
+}
 void wvBackendSetMinMaxSize(WinEntry* /*e*/) {}
 void wvBackendGetPosition(WinEntry* e, int& outX, int& outY) {
     outX = 0; outY = 0;
@@ -983,10 +993,12 @@ void wvBackendFlash(WinEntry* e, bool active) {
     FlashWindowEx(&fw);
 }
 void wvBackendStartDrag(WinEntry* e) {
-    if (e->hwnd) {
-        ReleaseCapture();
-        PostMessageW(e->hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-    }
+    if (!e || !e->hwnd || e->fullscreen || IsZoomed(e->hwnd)) return;
+    ReleaseCapture();
+    POINT pt{};
+    GetCursorPos(&pt);
+    // SC_MOVE | HTCAPTION initiates Win32 window dragging reliably even from WebView2 child HWNDs.
+    PostMessageW(e->hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(SC_MOVE | 0x0002), MAKELPARAM(pt.x, pt.y));
 }
 void wvBackendScreen(WinEntry* e, int& sw, int& sh, int& ww, int& wh) {
     sw = GetSystemMetrics(SM_CXSCREEN);
@@ -1090,6 +1102,12 @@ void wvBackendApplySettings(WinEntry* e) {
                                                reinterpret_cast<void**>(&s3))) && s3) {
             s3->put_AreBrowserAcceleratorKeysEnabled(e->acceleratorKeysEnabled ? TRUE : FALSE);
             s3->Release();
+        }
+        ICoreWebView2Settings9* s9 = nullptr;
+        if (SUCCEEDED(settings->QueryInterface(IID_ICoreWebView2Settings9,
+                                               reinterpret_cast<void**>(&s9))) && s9) {
+            s9->put_IsNonClientRegionSupportEnabled(e->frameless ? TRUE : FALSE);
+            s9->Release();
         }
         settings->Release();
     }
