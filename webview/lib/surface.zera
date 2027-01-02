@@ -72,7 +72,18 @@ class WebSurface:
     end
 
     onRequest(pattern, handler):
-        _wv.winOnRequest(self._handle, pattern, handler)
+        _wv.winOnRequest(self._handle, pattern, fn(req):
+            let resp = handler(req)
+            if isMap(resp) and resp.has("headers") and isMap(resp["headers"]):
+                let hmap = resp["headers"]
+                let pairs = []
+                for k in hmap.keys():
+                    pairs.append(["${k}", "${hmap[k]}"])
+                end
+                resp = utils.mergeMaps(resp, { "_headerPairs": pairs })
+            end
+            return resp
+        end)
         return self
     end
 

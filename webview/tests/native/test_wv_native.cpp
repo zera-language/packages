@@ -84,10 +84,11 @@ static void testOriginWhitelistPolicy() {
 static void testNavigationPolicy() {
     std::vector<std::string> mapped = { "assets.local" };
 
-    /* Local documents always allowed even under strict lock */
+    /* Empty / about:blank always allowed even under strict lock; data: must NOT bypass allowedUrls */
     CHECK(isNavigationAllowedUrl(true, { "https://only.example/*" }, mapped, ""));
     CHECK(isNavigationAllowedUrl(true, { "https://only.example/*" }, mapped, "about:blank"));
-    CHECK(isNavigationAllowedUrl(true, { "https://only.example/*" }, mapped, "data:text/html,<h1>Hi</h1>"));
+    CHECK(!isNavigationAllowedUrl(true, { "https://only.example/*" }, mapped, "data:text/html,<h1>Hi</h1>"));
+    CHECK(isNavigationAllowedUrl(true, { "https://only.example/*", "data:*" }, mapped, "data:text/html,<h1>Hi</h1>"));
 
     /* blockExternal=true allows loopback + file:// + mapped hosts, blocks remote internet */
     CHECK(isNavigationAllowedUrl(true, {}, mapped, "file:///C:/app/index.html"));
@@ -103,6 +104,38 @@ static void testNavigationPolicy() {
     std::vector<std::string> allow = { "https://docs.zera.dev/*" };
     CHECK(isNavigationAllowedUrl(false, allow, mapped, "https://docs.zera.dev/guide"));
     CHECK(!isNavigationAllowedUrl(false, allow, mapped, "http://localhost:3000/"));
+
+    /* Strict scheme hardening: javascript:/vbscript: always blocked; data: cannot bypass allowedUrls */
+    CHECK(!isNavigationAllowedUrl(false, {}, {}, "javascript:alert(1)"));
+    CHECK(!isNavigationAllowedUrl(false, {}, {}, "JavaScript:void(0)"));
+    CHECK(!isNavigationAllowedUrl(false, {}, {}, "vbscript:msgbox(1)"));
+    CHECK(!isNavigationAllowedUrl(false, allow, mapped, "data:text/html,<script>alert(1)</script>"));
+    CHECK(!isNavigationAllowedUrl(true, false, false, {}, mapped, "data:text/html,<h1>Hi</h1>"));
+    CHECK(!isNavigationAllowedUrl(true, false, false, {}, mapped, "file:///C:/Windows/win.ini"));
+    CHECK(isNavigationAllowedUrl(true, true, false, {}, mapped, "file:///C:/app/index.html"));
+}
+
+static void testHttpHeaderAndStatusValidation() {
+    CHECK(clampHttpStatus(200) == 200);
+    CHECK(clampHttpStatus(404) == 404);
+    CHECK(clampHttpStatus(599) == 599);
+    CHECK(clampHttpStatus(99) == 200);
+    CHECK(clampHttpStatus(700) == 200);
+    CHECK(clampHttpStatus(-1) == 200);
+
+    CHECK(isSafeHttpHeaderName("Content-Type"));
+    CHECK(isSafeHttpHeaderName("X-Zera-Version"));
+    CHECK(!isSafeHttpHeaderName(""));
+    CHECK(!isSafeHttpHeaderName("Bad Name"));
+    CHECK(!isSafeHttpHeaderName("Bad:Header"));
+    CHECK(!isSafeHttpHeaderName("Bad\r\nHeader"));
+
+    CHECK(isSafeHttpHeaderValue("application/json; charset=utf-8"));
+    CHECK(isSafeHttpHeaderValue("https://app.local"));
+    CHECK(!isSafeHttpHeaderValue("ok\r\nSet-Cookie: evil=1"));
+    CHECK(!isSafeHttpHeaderValue("ok\nEvil: 1"));
+    CHECK(!isSafeHttpHeaderValue(std::string("a\0b", 3)));
+    CHECK(kMaxIpcPayloadBytes >= 1024 * 1024);
 }
 
 #ifdef _WIN32
@@ -159,6 +192,7 @@ int main() {
     testJsIdentifierAndPathSafety();
     testOriginWhitelistPolicy();
     testNavigationPolicy();
+    testHttpHeaderAndStatusValidation();
 #ifdef _WIN32
     testFramelessWin32GeometryAndStyles();
 #endif

@@ -53,8 +53,73 @@ static bool isOriginAllowed(WinEntry* e, const std::string& url) {
 
 static bool isNavigationAllowed(WinEntry* e, const std::string& url) {
     if (!e) return false;
-    return sec::isNavigationAllowedUrl(e->blockExternal, e->allowedUrls,
-                                       collectMappedHosts(e), url);
+    if (e->internalHtmlPending &&
+        (url == "about:blank" || sec::startsWithInsensitive(url, "data:text/html"))) {
+        e->internalHtmlPending = false;
+        return true;
+    }
+    return sec::isNavigationAllowedUrl(e->blockExternal,
+                                       e->allowFileNavigation,
+                                       e->allowDataNavigation,
+                                       e->allowedUrls,
+                                       collectMappedHosts(e),
+                                       url);
+}
+
+static std::string getCurrentDocumentUrl(WinEntry* e);
+
+static std::string buildSafeHttpResponseHeaders(WinEntry* win, zeraValue respVal, const std::string& defaultCtype) {
+    std::string ctype = sec::isSafeHttpHeaderValue(defaultCtype)
+                            ? defaultCtype
+                            : "text/plain; charset=utf-8";
+    bool hasCustomContentType = false;
+    bool hasCustomCors = false;
+    std::string extraHeaders;
+
+    zeraValue hdrPairs = ZERA_NULL_VAL;
+    if (zera_isMap(respVal) && zera_mapGetStr(respVal, "_headerPairs", &hdrPairs) && zera_isArray(hdrPairs)) {
+        int n = zera_arrayLength(hdrPairs);
+        for (int i = 0; i < n; i++) {
+            zeraValue pair = zera_arrayGet(hdrPairs, i);
+            if (!zera_isArray(pair) || zera_arrayLength(pair) < 2) continue;
+            zeraValue kv = zera_arrayGet(pair, 0);
+            zeraValue vv = zera_arrayGet(pair, 1);
+            if (!zera_isString(kv) || !zera_isString(vv)) continue;
+
+            const char* ks = zera_asCString(kv);
+            int klen = zera_stringLength(kv);
+            if (!ks || klen <= 0) continue;
+            std::string hName(ks, static_cast<size_t>(klen));
+            if (!sec::isSafeHttpHeaderName(hName)) continue;
+
+            const char* vs = zera_asCString(vv);
+            int vlen = zera_stringLength(vv);
+            std::string hVal(vs ? vs : "", vlen > 0 ? static_cast<size_t>(vlen) : 0);
+            if (!sec::isSafeHttpHeaderValue(hVal)) continue;
+
+            if (sec::startsWithInsensitive(hName, "content-type") && hName.size() == 12) {
+                hasCustomContentType = true;
+            } else if (sec::startsWithInsensitive(hName, "access-control-allow-origin") && hName.size() == 27) {
+                hasCustomCors = true;
+            }
+            extraHeaders += hName + ": " + hVal + "\r\n";
+        }
+    }
+
+    std::string hdrs;
+    if (!hasCustomContentType) {
+        hdrs = "Content-Type: " + ctype + "\r\n";
+    }
+    // Only allow cross-origin reads implicitly when the active document is an inline local page (`setHtml`).
+    if (!hasCustomCors && win) {
+        std::string cur = getCurrentDocumentUrl(win);
+        if ((cur.empty() || cur == "about:blank" || sec::startsWithInsensitive(cur, "data:text/html")) &&
+            (!win->trustedOriginsEnabled || isOriginAllowed(win, cur))) {
+            hdrs += "Access-Control-Allow-Origin: *\r\n";
+        }
+    }
+    hdrs += extraHeaders;
+    return hdrs;
 }
 
 static std::vector<std::string> readStringArrayOption(zeraValue map, const char* key) {
@@ -699,7 +764,7 @@ static void attachWebView2Events(WinEntry* e) {
                 if (!zera_isMap(respVal)) return S_OK;
                 zera_push(vm, respVal);
 
-                int status = wvMapInt(respVal, "status", 200);
+                int status = sec::clampHttpStatus(wvMapInt(respVal, "status", 200));
                 std::string ctype = wvMapStr(respVal, "contentType", "text/plain; charset=utf-8");
                 std::string body = wvMapStr(respVal, "body", "");
 
@@ -711,7 +776,7 @@ static void attachWebView2Events(WinEntry* e) {
                         IStream* stream = SHCreateMemStream(
                             reinterpret_cast<const BYTE*>(body.data()),
                             static_cast<UINT>(body.size()));
-                        std::string hdrs = "Content-Type: " + ctype + "\r\nAccess-Control-Allow-Origin: *\r\n";
+                        std::string hdrs = buildSafeHttpResponseHeaders(win, respVal, ctype);
                         std::wstring whdrs = wvUtf8ToWide(hdrs);
                         ICoreWebView2WebResourceResponse* webResp = nullptr;
                         if (SUCCEEDED(env->CreateWebResourceResponse(
@@ -1046,6 +1111,7 @@ static void onPosixEvalReturn(const char* seq, const char* req, void* arg) {
         webview_return(e->wv, seq, 0, "null");
     }
     if (!e || e->closed || !vm || !req) return;
+    if (std::strlen(req) > sec::kMaxIpcPayloadBytes) return;
 
     zeraValue argsArr = ZERA_NULL_VAL;
     if (!wvJsonParseToZera(vm, req, &argsArr) || !zera_isArray(argsArr) || zera_arrayLength(argsArr) < 3) {
@@ -1223,11 +1289,23 @@ static gboolean onWebKitDecidePolicy(WebKitWebView* /*wv*/, WebKitPolicyDecision
         if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
             zeraVM* vm = rt().vm;
             if (vm && win->onNewWindowPin >= 0) {
+                zeraValue reqMap = zera_valMap(vm);
+                zera_push(vm, reqMap);
                 zeraValue u = zera_valString(vm, url.data(), static_cast<int>(url.size()));
                 zera_push(vm, u);
-                zeraValue res = ZERA_NULL_VAL;
-                wvCallPin(vm, win->onNewWindowPin, 1, &u, &res);
+                zera_mapSetStr(vm, reqMap, "url", u);
                 zera_pop(vm);
+                zera_mapSetStr(vm, reqMap, "isUserInitiated", zera_valBool(true));
+
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, win->onNewWindowPin, 1, &reqMap, &res);
+                zera_pop(vm);
+                if (zera_isString(res)) {
+                    const char* s = zera_asCString(res);
+                    if (s && std::strcmp(s, "navigate") == 0 && !url.empty() && isNavigationAllowed(win, url)) {
+                        webview_navigate(win->wv, url.c_str());
+                    }
+                }
             }
             webkit_policy_decision_ignore(decision);
             return TRUE;
@@ -1307,7 +1385,14 @@ static gboolean onWebKitPermissionRequest(WebKitWebView* wv, WebKitPermissionReq
     int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
     WinEntry* win = wvFindWindow(id);
     zeraVM* vm = rt().vm;
-    if (!win || win->closed || !vm || win->onPermissionPin < 0) return FALSE;
+    if (!win || win->closed) return FALSE;
+    if (!vm || win->onPermissionPin < 0) {
+        if (win->sandbox) {
+            webkit_permission_request_deny(req);
+            return TRUE;
+        }
+        return FALSE;
+    }
 
     const char* kind = "unknown";
     if (WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(req)) kind = "geolocation";
@@ -1318,16 +1403,24 @@ static gboolean onWebKitPermissionRequest(WebKitWebView* wv, WebKitPermissionReq
     }
     const gchar* uri = webkit_web_view_get_uri(wv);
     std::string origin = uri ? uri : "";
+    zeraValue reqMap = zera_valMap(vm);
+    zera_push(vm, reqMap);
     zeraValue uVal = zera_valString(vm, origin.data(), static_cast<int>(origin.size()));
     zera_push(vm, uVal);
+    zera_mapSetStr(vm, reqMap, "url", uVal);
+    zera_pop(vm);
     zeraValue kVal = zera_valString(vm, kind, static_cast<int>(std::strlen(kind)));
     zera_push(vm, kVal);
-    zeraValue res = ZERA_NULL_VAL;
-    zeraValue args[2] = { uVal, kVal };
-    wvCallPin(vm, win->onPermissionPin, 2, args, &res);
+    zera_mapSetStr(vm, reqMap, "kind", kVal);
     zera_pop(vm);
+    zera_mapSetStr(vm, reqMap, "isUserInitiated", zera_valBool(false));
+
+    zeraValue res = ZERA_NULL_VAL;
+    wvCallPin(vm, win->onPermissionPin, 1, &reqMap, &res);
     zera_pop(vm);
     if (zera_isBool(res) && zera_asBool(res)) {
+        webkit_permission_request_allow(req);
+    } else if (zera_isString(res) && std::strcmp(zera_asCString(res) ? zera_asCString(res) : "", "allow") == 0) {
         webkit_permission_request_allow(req);
     } else {
         webkit_permission_request_deny(req);
@@ -1559,6 +1652,25 @@ static bool extractWinId(zeraVM* vm, zeraValue arg, const char* fnName, int64_t*
 
 // ---------- JS <-> Zera `webview_bind` Bridge ----------
 
+static std::string getCurrentDocumentUrl(WinEntry* e) {
+    std::string url;
+    if (!e || e->closed) return url;
+#ifdef _WIN32
+    if (e->coreWebView) {
+        LPWSTR u = nullptr;
+        if (SUCCEEDED(e->coreWebView->get_Source(&u)) && u) {
+            url = wvWideToUtf8(u);
+            CoTaskMemFree(u);
+        }
+    }
+#elif defined(__linux__)
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        if (const gchar* u = webkit_web_view_get_uri(wv)) url = u;
+    }
+#endif
+    return url;
+}
+
 static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
     auto* cookie = static_cast<BindCookie*>(arg);
     if (!cookie) return;
@@ -1573,18 +1685,14 @@ static void onJsBindInvoke(const char* seq, const char* req, void* arg) {
         return;
     }
 
+    if (req && std::strlen(req) > sec::kMaxIpcPayloadBytes) {
+        webview_return(e->wv, seq, 1, wvJsonQuote("IPC payload exceeds maximum size.").c_str());
+        return;
+    }
+
     // Enforce trusted origin policy before executing any bound Zera handler.
     if (e->trustedOriginsEnabled) {
-        std::string currentUrl;
-#ifdef _WIN32
-        if (e->coreWebView) {
-            LPWSTR wUrl = nullptr;
-            if (SUCCEEDED(e->coreWebView->get_Source(&wUrl)) && wUrl) {
-                currentUrl = wvWideToUtf8(wUrl);
-                CoTaskMemFree(wUrl);
-            }
-        }
-#endif
+        std::string currentUrl = getCurrentDocumentUrl(e);
         if (!isOriginAllowed(e, currentUrl)) {
             webview_return(e->wv, seq, 1, wvJsonQuote("Blocked by trustedOrigins policy.").c_str());
             return;
@@ -1741,6 +1849,8 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     entry->muted = muted;
     entry->sandbox = sandbox;
     entry->blockExternal = blockExternal;
+    entry->allowFileNavigation = wvMapBool(opts, "allowFileNavigation", !sandbox);
+    entry->allowDataNavigation = wvMapBool(opts, "allowDataNavigation", !sandbox && !blockExternal);
     entry->safeErrors = safeErrors;
     entry->zoomFactor = zoom > 0.1 ? zoom : 1.0;
     entry->userAgent = userAgent;
@@ -2487,6 +2597,7 @@ static bool fnWinSetHtml(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     if (!e) return false;
     std::string html;
     if (!wvExpectStrArg(vm, args[1], "setHtml", html)) return false;
+    e->internalHtmlPending = true;
     webview_set_html(e->wv, html.c_str());
     *out = ZERA_NULL_VAL;
     return true;
@@ -2556,8 +2667,7 @@ static bool fnWinReload(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (e->coreWebView) e->coreWebView->Reload();
     else webview_eval(e->wv, "location.reload();");
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) webkit_web_view_reload(wv);
+    if (WebKitWebView* wv = getLinuxWebView(e)) webkit_web_view_reload(wv);
     else webview_eval(e->wv, "location.reload();");
 #else
     webview_eval(e->wv, "location.reload();");
@@ -2572,8 +2682,7 @@ static bool fnWinStop(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->Stop();
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) webkit_web_view_stop_loading(wv);
+    if (WebKitWebView* wv = getLinuxWebView(e)) webkit_web_view_stop_loading(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2585,8 +2694,7 @@ static bool fnWinBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->GoBack();
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) webkit_web_view_go_back(wv);
+    if (WebKitWebView* wv = getLinuxWebView(e)) webkit_web_view_go_back(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2598,8 +2706,7 @@ static bool fnWinForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->GoForward();
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) webkit_web_view_go_forward(wv);
+    if (WebKitWebView* wv = getLinuxWebView(e)) webkit_web_view_go_forward(wv);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2613,8 +2720,7 @@ static bool fnWinCanGoBack(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
     BOOL b = FALSE;
     if (e->coreWebView && SUCCEEDED(e->coreWebView->get_CanGoBack(&b))) can = (b != FALSE);
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) can = (webkit_web_view_can_go_back(wv) != FALSE);
+    if (WebKitWebView* wv = getLinuxWebView(e)) can = (webkit_web_view_can_go_back(wv) != FALSE);
 #endif
     *out = zera_valBool(can);
     return true;
@@ -2628,8 +2734,7 @@ static bool fnWinCanGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     BOOL b = FALSE;
     if (e->coreWebView && SUCCEEDED(e->coreWebView->get_CanGoForward(&b))) can = (b != FALSE);
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) can = (webkit_web_view_can_go_forward(wv) != FALSE);
+    if (WebKitWebView* wv = getLinuxWebView(e)) can = (webkit_web_view_can_go_forward(wv) != FALSE);
 #endif
     *out = zera_valBool(can);
     return true;
@@ -2638,22 +2743,7 @@ static bool fnWinCanGoForward(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
 static bool fnWinUrl(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     WinEntry* e = requireOpenWin(vm, args[0], "url");
     if (!e) return false;
-    std::string url;
-#ifdef _WIN32
-    if (e->coreWebView) {
-        LPWSTR u = nullptr;
-        if (SUCCEEDED(e->coreWebView->get_Source(&u)) && u) {
-            url = wvWideToUtf8(u);
-            CoTaskMemFree(u);
-        }
-    }
-#elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) {
-        const gchar* u = webkit_web_view_get_uri(wv);
-        if (u) url = u;
-    }
-#endif
+    std::string url = getCurrentDocumentUrl(e);
     *out = zera_valString(vm, url.data(), static_cast<int>(url.size()));
     return true;
 }
@@ -2671,10 +2761,8 @@ static bool fnWinPageTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
         }
     }
 #elif defined(__linux__)
-    auto* wv = WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-    if (wv) {
-        const gchar* s = webkit_web_view_get_title(wv);
-        if (s) t = s;
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        if (const gchar* s = webkit_web_view_get_title(wv)) t = s;
     }
 #endif
     *out = zera_valString(vm, t.data(), static_cast<int>(t.size()));
@@ -3682,6 +3770,10 @@ static bool fnWinLoadFile(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     if (argc < 2) return zera_throwError(vm, ZERA_ERR_TYPE, "loadFile expects (window, path).");
     WinEntry* e = requireOpenWin(vm, args[0], "loadFile");
     if (!e) return false;
+    if (e->sandbox && !e->allowFileNavigation) {
+        return zera_throwError(vm, ZERA_ERR_VALUE,
+                               "loadFile() is blocked in sandbox mode unless allowFileNavigation is enabled.");
+    }
     std::string path;
     if (!wvExpectStrArg(vm, args[1], "loadFile(path)", path)) return false;
 

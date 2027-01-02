@@ -8,6 +8,34 @@
 namespace zwv {
 namespace sec {
 
+constexpr size_t kMaxIpcPayloadBytes = 4u * 1024u * 1024u; // 4 MiB ceiling per IPC JSON payload.
+
+inline int clampHttpStatus(int status) {
+    return (status >= 100 && status <= 599) ? status : 200;
+}
+
+inline bool isSafeHttpHeaderName(const std::string& name) {
+    if (name.empty() || name.size() > 128) return false;
+    for (unsigned char c : name) {
+        if (c <= 0x20 || c >= 0x7F) return false;
+        if (c == ':' || c == '(' || c == ')' || c == '<' || c == '>' || c == '@' ||
+            c == ',' || c == ';' || c == '\\' || c == '"' || c == '/' || c == '[' ||
+            c == ']' || c == '?' || c == '=' || c == '{' || c == '}') {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool isSafeHttpHeaderValue(const std::string& value) {
+    if (value.size() > 8192) return false;
+    for (unsigned char c : value) {
+        if (c == '\r' || c == '\n' || c == '\0') return false;
+        if (c < 0x20 && c != '\t') return false;
+    }
+    return true;
+}
+
 inline bool wildcardMatch(const std::string& pattern, const std::string& text) {
     if (pattern.empty() || pattern == "*") return true;
     size_t p = 0, t = 0, starP = std::string::npos, starT = 0;
@@ -108,18 +136,28 @@ inline bool isOriginAllowedUrl(bool trustedOriginsEnabled,
 }
 
 inline bool isNavigationAllowedUrl(bool blockExternal,
+                                   bool allowFileNavigation,
+                                   bool allowDataNavigation,
                                    const std::vector<std::string>& allowedUrls,
                                    const std::vector<std::string>& mappedHosts,
                                    const std::string& url) {
-    if (url.empty() || url == "about:blank" || startsWithInsensitive(url, "data:")) {
+    if (url.empty() || url == "about:blank") {
         return true;
+    }
+    if (startsWithInsensitive(url, "javascript:") || startsWithInsensitive(url, "vbscript:")) {
+        return false;
     }
     if (!allowedUrls.empty()) {
         return matchesAnyPattern(url, allowedUrls);
     }
+    if (startsWithInsensitive(url, "data:")) {
+        return allowDataNavigation;
+    }
+    if (startsWithInsensitive(url, "file://")) {
+        return !blockExternal ? true : allowFileNavigation;
+    }
     if (!blockExternal) return true;
 
-    if (startsWithInsensitive(url, "file://")) return true;
     if (matchesHostBase(url, "http://localhost") ||
         matchesHostBase(url, "https://localhost") ||
         matchesHostBase(url, "http://127.0.0.1") ||
@@ -127,6 +165,13 @@ inline bool isNavigationAllowedUrl(bool blockExternal,
         return true;
     }
     return matchesMappedHost(url, mappedHosts);
+}
+
+inline bool isNavigationAllowedUrl(bool blockExternal,
+                                   const std::vector<std::string>& allowedUrls,
+                                   const std::vector<std::string>& mappedHosts,
+                                   const std::string& url) {
+    return isNavigationAllowedUrl(blockExternal, true, !blockExternal, allowedUrls, mappedHosts, url);
 }
 
 } // namespace sec

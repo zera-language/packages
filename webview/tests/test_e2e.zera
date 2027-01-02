@@ -74,6 +74,11 @@ async fn main():
         return {
             "status": 200,
             "contentType": "application/json",
+            "headers": {
+                "X-Zera-Header": "safe-value",
+                "Access-Control-Expose-Headers": "X-Zera-Header",
+                "Bad\r\nInjected": "blocked"
+            },
             "body": json.encode({ "ok": True, "url": req["url"], "method": req["method"] })
         }
     end)
@@ -134,13 +139,14 @@ async fn main():
     assert.notNull(pongReply)
     assert.equal(pongReply["reply"], 100)
 
-    # 7. Real request interception (`onRequest`)
-    win.exec("fetch('https://zera.local/api/health').then(r => r.json()).then(d => { window.__apiRes = d; }).catch(e => { window.__apiRes = { err: String(e) }; })")
+    # 7. Real request interception (`onRequest`) + sanitized custom response headers
+    win.exec("fetch('https://zera.local/api/health').then(async r => { window.__apiRes = Object.assign(await r.json(), { hdr: r.headers.get('X-Zera-Header') }); }).catch(e => { window.__apiRes = { err: String(e) }; })")
     let apiRes = await waitUntil(win, "window.__apiRes ?? null")
     if apiRes.has("err"):
         print("API interception error:", apiRes["err"])
     end
     assert.isTrue(apiRes.has("ok") and apiRes["ok"] == True)
+    assert.equal(apiRes["hdr"], "safe-value")
 
     # 8. Cancelable navigation (`onNavigate` returning False)
     win.navigate("https://blocked.invalid/secret")
@@ -261,7 +267,10 @@ async fn main():
     sbWin.setHtml("<title>Locked Local</title><h1>Safe</h1>")
     await asyncio.sleep(80)
     sbWin.navigate("https://example.com/")
-    await asyncio.sleep(80)
+    await asyncio.sleep(60)
+    sbWin.navigate("data:text/html,<title>Pwned</title>")
+    await asyncio.sleep(60)
+    assert.throws(fn(): sbWin.loadFile("tests/test_unit.zera") end)
     let sbTitle = await sbWin.eval("document.title")
     assert.equal(sbTitle, "Locked Local")
     sbWin.close()

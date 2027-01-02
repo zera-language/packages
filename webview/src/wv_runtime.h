@@ -83,6 +83,9 @@ struct WinEntry {
     bool        muted = false;
     bool        sandbox = false;
     bool        blockExternal = false;
+    bool        allowFileNavigation = true;
+    bool        allowDataNavigation = true;
+    bool        internalHtmlPending = false;
     bool        safeErrors = false;
     bool        trustedOriginsEnabled = false;
     double      zoomFactor = 1.0;
