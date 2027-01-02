@@ -1,46 +1,31 @@
-# Real-world Example 03: Desktop HTTP Studio combining WebView2 UI + curl.Session + asyncio.
+# Real-world Example 03: Desktop API & Request Interceptor Studio using WebView2 + onRequest.
 
 import webview
-import curl
 import asyncio
+import datetime
 import fs
 import json
 
 async fn main():
-    let session = new curl.Session({
-        "timeoutMs": 12000,
-        "retries": 1,
-        "headers": { "User-Agent": "Zera-HTTP-Studio/1.0" }
-    })
-
     let win = new webview.Window({
-        "title": "Zera HTTP Studio",
-        "width": 1000,
-        "height": 700,
-        "darkMode": True,
-        "blockExternal": True
+        "title": "Zera API Interceptor Studio",
+        "width": 980,
+        "height": 680,
+        "darkMode": True
     })
 
-    win.bind("sendRequest", async fn(method, url, bodyText):
-        try:
-            let opts = {}
-            if bodyText != Null and bodyText.trim() != "" and (method == "POST" or method == "PUT" or method == "PATCH"):
-                opts["body"] = bodyText
-                opts["headers"] = { "Content-Type": "application/json" }
-            end
-            let res = await session.request(method, url, opts)
-            return {
-                "ok": True,
-                "status": res.status,
-                "category": res.category(),
-                "elapsedMs": res.elapsedMs,
-                "bytes": res.bytes,
-                "headers": res.headers,
-                "body": res.body
-            }
-        catch err:
-            return { "ok": False, "error": err.message }
-        end
+    # Intercept requests to https://mock.local/* inside Zera without a backend server
+    win.onRequest("https://mock.local/*", fn(req):
+        return {
+            "status": 200,
+            "contentType": "application/json",
+            "body": json.encode({
+                "intercepted": True,
+                "method": req["method"],
+                "url": req["url"],
+                "timestamp": datetime.nowMs()
+            })
+        }
     end)
 
     win.bind("exportResponse", fn(content):
@@ -72,14 +57,14 @@ async fn main():
 <body>
   <div class="row">
     <select id="method">
-      <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>HEAD</option>
+      <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option>
     </select>
-    <input id="url" value="https://httpbin.org/get?studio=zera" />
+    <input id="url" value="https://mock.local/api/users?role=admin" />
     <button onclick="send()">Send</button>
     <button style="background:#1e293b" onclick="saveOut()">Export</button>
   </div>
   <textarea id="reqBody" rows="4" style="width:100%;box-sizing:border-box;margin-bottom:10px" placeholder='{"hello": "zera"}'></textarea>
-  <div id="meta" style="margin-bottom:8px;color:#93c5fd;font-size:13px">Ready</div>
+  <div id="meta" style="margin-bottom:8px;color:#93c5fd;font-size:13px">Ready (mock.local intercepted by Zera)</div>
   <pre id="resp"></pre>
   <script>
     let lastBody = '';
@@ -87,16 +72,23 @@ async fn main():
       const m = document.getElementById('method').value;
       const u = document.getElementById('url').value;
       const b = document.getElementById('reqBody').value;
+      const t0 = performance.now();
       document.getElementById('meta').textContent = 'Sending ' + m + '...';
-      const res = await window.sendRequest(m, u, b);
-      if (!res.ok) {
+      try {
+        const init = { method: m };
+        if (b.trim() && ['POST', 'PUT', 'PATCH'].includes(m)) {
+          init.body = b;
+          init.headers = { 'Content-Type': 'application/json' };
+        }
+        const r = await fetch(u, init);
+        const text = await r.text();
+        lastBody = text;
+        document.getElementById('meta').textContent = r.status + ' • ' + (performance.now() - t0).toFixed(1) + ' ms';
+        document.getElementById('resp').textContent = text;
+      } catch (e) {
         document.getElementById('meta').textContent = 'Error';
-        document.getElementById('resp').textContent = res.error;
-        return;
+        document.getElementById('resp').textContent = String(e);
       }
-      document.getElementById('meta').textContent = res.status + ' (' + res.category + ') • ' + res.elapsedMs.toFixed(1) + ' ms • ' + res.bytes + ' B';
-      lastBody = res.body;
-      document.getElementById('resp').textContent = res.body;
     }
     async function saveOut() {
       const p = await window.exportResponse(lastBody);

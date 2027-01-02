@@ -13,16 +13,120 @@
 #elif defined(__linux__)
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
+#include <limits.h>
+#include <unistd.h>
 #elif defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
+#include <limits.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace zwv {
+
+using sec::wildcardMatch;
+using sec::isValidJsIdent;
+using sec::isValidDottedJsPath;
+using sec::isReservedBindName;
+using sec::startsWithInsensitive;
+
+static std::vector<std::string> collectMappedHosts(const WinEntry* e) {
+    std::vector<std::string> hosts;
+    if (!e) return hosts;
+    hosts.reserve(e->folderMappings.size());
+    for (const auto& fm : e->folderMappings) {
+        hosts.push_back(fm.host);
+    }
+    return hosts;
+}
+
+static bool isOriginAllowed(WinEntry* e, const std::string& url) {
+    if (!e) return true;
+    return sec::isOriginAllowedUrl(e->trustedOriginsEnabled, e->trustedOrigins,
+                                   collectMappedHosts(e), url);
+}
+
+static bool isNavigationAllowed(WinEntry* e, const std::string& url) {
+    if (!e) return false;
+    return sec::isNavigationAllowedUrl(e->blockExternal, e->allowedUrls,
+                                       collectMappedHosts(e), url);
+}
+
+static std::vector<std::string> readStringArrayOption(zeraValue map, const char* key) {
+    std::vector<std::string> out;
+    if (!zera_isMap(map)) return out;
+    zeraValue arr = ZERA_NULL_VAL;
+    if (!zera_mapGetStr(map, key, &arr) || !zera_isArray(arr)) return out;
+    int n = zera_arrayLength(arr);
+    for (int i = 0; i < n; i++) {
+        zeraValue item = zera_arrayGet(arr, i);
+        if (zera_isString(item)) {
+            const char* s = zera_asCString(item);
+            int len = zera_stringLength(item);
+            if (s && len > 0) out.emplace_back(s, static_cast<size_t>(len));
+        }
+    }
+    return out;
+}
+
+static void executeScriptWithFuture(WinEntry* e, const std::string& js, int futurePin);
+
+static void markWindowReadyAndDrain(WinEntry* e) {
+    if (!e || e->closed) return;
+    e->ready = true;
+
+    if (!e->queuedCss.empty()) {
+        auto cssBatch = std::move(e->queuedCss);
+        e->queuedCss.clear();
+        for (const auto& css : cssBatch) {
+            std::string js =
+                "(() => { const s = document.createElement('style'); "
+                "s.setAttribute('data-zera-injected', '1'); "
+                "s.textContent = " + wvJsonQuote(css) + "; "
+                "(document.head || document.documentElement).appendChild(s); })();";
+            webview_eval(e->wv, js.c_str());
+        }
+    }
+    if (!e->queuedEvals.empty()) {
+        auto queued = std::move(e->queuedEvals);
+        e->queuedEvals.clear();
+        for (auto& pe : queued) {
+            executeScriptWithFuture(e, pe.script, pe.futurePin);
+        }
+    }
+    if (!e->readyFuturePins.empty() && rt().vm) {
+        auto pins = std::move(e->readyFuturePins);
+        e->readyFuturePins.clear();
+        for (int p : pins) {
+            wvResolveAndUnpin(rt().vm, p, ZERA_NULL_VAL);
+        }
+    }
+    if (rt().vm && e->onReadyPin >= 0) {
+        wvCallPin(rt().vm, e->onReadyPin, 0, nullptr);
+    }
+}
+
+static void enqueueOrRunEval(WinEntry* e, std::string js, int futurePin) {
+    if (!e || e->closed) {
+        wvRejectMsgAndUnpin(rt().vm, futurePin, "Window closed.");
+        return;
+    }
+#ifdef _WIN32
+    bool canRunNow = (e->ready && e->coreWebView != nullptr);
+#else
+    bool canRunNow = e->ready;
+#endif
+    if (canRunNow) {
+        executeScriptWithFuture(e, js, futurePin);
+    } else {
+        e->queuedEvals.push_back(PendingEval{ 0, std::move(js), futurePin });
+    }
+}
 
 #ifdef _WIN32
 
@@ -123,51 +227,6 @@ static std::string permissionKindToStr(COREWEBVIEW2_PERMISSION_KIND k) {
 // ---------- Win32 Style / State Helpers ----------
 
 static constexpr UINT_PTR kSubclassId = 0x5A575601u;
-
-using sec::wildcardMatch;
-using sec::isValidJsIdent;
-using sec::isValidDottedJsPath;
-using sec::isReservedBindName;
-using sec::startsWithInsensitive;
-
-static std::vector<std::string> collectMappedHosts(const WinEntry* e) {
-    std::vector<std::string> hosts;
-    if (!e) return hosts;
-    hosts.reserve(e->folderMappings.size());
-    for (const auto& fm : e->folderMappings) {
-        hosts.push_back(fm.host);
-    }
-    return hosts;
-}
-
-static bool isOriginAllowed(WinEntry* e, const std::string& url) {
-    if (!e) return true;
-    return sec::isOriginAllowedUrl(e->trustedOriginsEnabled, e->trustedOrigins,
-                                   collectMappedHosts(e), url);
-}
-
-static bool isNavigationAllowed(WinEntry* e, const std::string& url) {
-    if (!e) return false;
-    return sec::isNavigationAllowedUrl(e->blockExternal, e->allowedUrls,
-                                       collectMappedHosts(e), url);
-}
-
-static std::vector<std::string> readStringArrayOption(zeraValue map, const char* key) {
-    std::vector<std::string> out;
-    if (!zera_isMap(map)) return out;
-    zeraValue arr = ZERA_NULL_VAL;
-    if (!zera_mapGetStr(map, key, &arr) || !zera_isArray(arr)) return out;
-    int n = zera_arrayLength(arr);
-    for (int i = 0; i < n; i++) {
-        zeraValue item = zera_arrayGet(arr, i);
-        if (zera_isString(item)) {
-            const char* s = zera_asCString(item);
-            int len = zera_stringLength(item);
-            if (s && len > 0) out.emplace_back(s, static_cast<size_t>(len));
-        }
-    }
-    return out;
-}
 
 static void applyDarkMode(HWND hwnd, bool enabled) {
     if (!hwnd) return;
@@ -974,52 +1033,349 @@ static void attachWebView2Events(WinEntry* e) {
         e->webMessageToken = tok.value;
     }
 
-    e->ready = true;
-
-    // Drain any css() or eval() calls queued while WebView2 initialized asynchronously.
-    if (!e->queuedCss.empty()) {
-        auto cssBatch = std::move(e->queuedCss);
-        e->queuedCss.clear();
-        for (const auto& css : cssBatch) {
-            std::string js =
-                "(() => { const s = document.createElement('style'); "
-                "s.setAttribute('data-zera-injected', '1'); "
-                "s.textContent = " + wvJsonQuote(css) + "; "
-                "(document.head || document.documentElement).appendChild(s); })();";
-            webview_eval(e->wv, js.c_str());
-        }
-    }
-    if (!e->queuedEvals.empty()) {
-        auto queued = std::move(e->queuedEvals);
-        e->queuedEvals.clear();
-        for (auto& pe : queued) {
-            executeScriptWithFuture(e, pe.script, pe.futurePin);
-        }
-    }
-
-    // Resolve any `await win.ready()` futures.
-    if (!e->readyFuturePins.empty() && rt().vm) {
-        auto pins = std::move(e->readyFuturePins);
-        e->readyFuturePins.clear();
-        for (int p : pins) {
-            wvResolveAndUnpin(rt().vm, p, ZERA_NULL_VAL);
-        }
-    }
-
-    if (rt().vm && e->onReadyPin >= 0) {
-        wvCallPin(rt().vm, e->onReadyPin, 0, nullptr);
-    }
+    markWindowReadyAndDrain(e);
 }
+
+#else // !_WIN32 (Linux GTK3/WebKitGTK & macOS Cocoa/WKWebView)
+
+static void onPosixEvalReturn(const char* seq, const char* req, void* arg) {
+    int64_t winId = static_cast<int64_t>(reinterpret_cast<intptr_t>(arg));
+    WinEntry* e = wvFindWindow(winId);
+    zeraVM* vm = rt().vm;
+    if (e && e->wv && seq) {
+        webview_return(e->wv, seq, 0, "null");
+    }
+    if (!e || e->closed || !vm || !req) return;
+
+    zeraValue argsArr = ZERA_NULL_VAL;
+    if (!wvJsonParseToZera(vm, req, &argsArr) || !zera_isArray(argsArr) || zera_arrayLength(argsArr) < 3) {
+        return;
+    }
+    zera_push(vm, argsArr);
+    int64_t evalId = 0;
+    bool hasId = zera_tryAsInt(zera_arrayGet(argsArr, 0), &evalId);
+    bool ok = zera_isBool(zera_arrayGet(argsArr, 1)) && zera_asBool(zera_arrayGet(argsArr, 1));
+    zeraValue payload = zera_arrayGet(argsArr, 2);
+
+    auto it = hasId ? e->pendingEvalPins.find(evalId) : e->pendingEvalPins.end();
+    if (it != e->pendingEvalPins.end()) {
+        int pin = it->second;
+        e->pendingEvalPins.erase(it);
+        if (ok) {
+            std::string jsonStr = "null";
+            if (zera_isString(payload)) {
+                const char* s = zera_asCString(payload);
+                int len = zera_stringLength(payload);
+                if (s && len > 0) jsonStr.assign(s, static_cast<size_t>(len));
+            }
+            zeraValue val = ZERA_NULL_VAL;
+            if (!wvJsonParseToZera(vm, jsonStr, &val)) {
+                val = zera_valString(vm, jsonStr.data(), static_cast<int>(jsonStr.size()));
+            }
+            zera_push(vm, val);
+            wvResolveAndUnpin(vm, pin, val);
+            zera_pop(vm);
+        } else {
+            std::string errMsg = "JavaScript evaluation failed.";
+            if (zera_isString(payload)) {
+                const char* s = zera_asCString(payload);
+                int len = zera_stringLength(payload);
+                if (s && len > 0) errMsg.assign(s, static_cast<size_t>(len));
+            }
+            wvRejectMsgAndUnpin(vm, pin, errMsg.c_str());
+        }
+    }
+    zera_pop(vm);
+}
+
+static void executeScriptWithFuture(WinEntry* e, const std::string& js, int futurePin) {
+    if (!e || e->closed || !e->wv) {
+        wvRejectMsgAndUnpin(rt().vm, futurePin, "Window is not ready or closed.");
+        return;
+    }
+    int64_t evalId = e->nextEvalSeq++;
+    e->pendingEvalPins[evalId] = futurePin;
+
+    // Evaluate arbitrary JS expression/statement and return JSON-encoded completion or rejection.
+    std::string wrapper =
+        "(function(){try{const __r=(0,eval)(" + wvJsonQuote(js) + ");"
+        "Promise.resolve(__r).then("
+        "function(v){var j=JSON.stringify(v===undefined?null:v);window.__zeraEvalRet(" +
+        std::to_string(evalId) + ",true,j===undefined?'null':j);},"
+        "function(err){window.__zeraEvalRet(" + std::to_string(evalId) +
+        ",false,String(err&&err.message?err.message:err));});}"
+        "catch(err){window.__zeraEvalRet(" + std::to_string(evalId) +
+        ",false,String(err&&err.message?err.message:err));}})();";
+    webview_eval(e->wv, wrapper.c_str());
+}
+
+#ifdef __linux__
+static WebKitWebView* getLinuxWebView(WinEntry* e) {
+    if (!e || !e->wv) return nullptr;
+    return WEBKIT_WEB_VIEW(webview_get_native_handle(e->wv, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+}
+
+static GtkWidget* getLinuxWidget(WinEntry* e) {
+    if (!e || !e->wv) return nullptr;
+    return GTK_WIDGET(webview_get_window(e->wv));
+}
+
+static GtkWindow* getLinuxWindow(WinEntry* e) {
+    GtkWidget* gw = getLinuxWidget(e);
+    return gw ? GTK_WINDOW(gw) : nullptr;
+}
+
+static void applyLinuxWebViewSettings(WinEntry* e) {
+    WebKitWebView* wv = getLinuxWebView(e);
+    if (!wv) return;
+    WebKitSettings* settings = webkit_web_view_get_settings(wv);
+    if (settings) {
+        if (!e->userAgent.empty()) {
+            webkit_settings_set_user_agent(settings, e->userAgent.c_str());
+        }
+        webkit_settings_set_enable_developer_extras(settings, e->devToolsEnabled ? TRUE : FALSE);
+    }
+    webkit_web_view_set_zoom_level(wv, e->zoomFactor);
+#if WEBKIT_CHECK_VERSION(2, 30, 0)
+    webkit_web_view_set_is_muted(wv, e->muted ? TRUE : FALSE);
+#endif
+}
+
+static gboolean onGtkDeleteEvent(GtkWidget* /*w*/, GdkEvent* /*ev*/, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    if (!win || win->closed) return FALSE;
+
+    zeraVM* vm = rt().vm;
+    if (vm && win->onClosePin >= 0) {
+        zeraValue res = ZERA_NULL_VAL;
+        wvCallPin(vm, win->onClosePin, 0, nullptr, &res);
+        if (zera_isBool(res) && !zera_asBool(res)) {
+            return TRUE; // Prevent close
+        }
+    }
+    wvFinalizeWindowCleanup(win);
+    return TRUE;
+}
+
+static gboolean onGtkConfigureEvent(GtkWidget* /*w*/, GdkEventConfigure* ev, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || !ev) return FALSE;
+    if (win->onResizePin >= 0) {
+        zeraValue args[2] = { zera_valInt(vm, ev->width), zera_valInt(vm, ev->height) };
+        wvCallPin(vm, win->onResizePin, 2, args);
+    }
+    if (win->onMovePin >= 0) {
+        zeraValue args[2] = { zera_valInt(vm, ev->x), zera_valInt(vm, ev->y) };
+        wvCallPin(vm, win->onMovePin, 2, args);
+    }
+    return FALSE;
+}
+
+static void onGtkActiveNotify(GObject* obj, GParamSpec* /*ps*/, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm) return;
+    gboolean active = gtk_window_is_active(GTK_WINDOW(obj));
+    int pin = active ? win->onFocusPin : win->onBlurPin;
+    if (pin >= 0) wvCallPin(vm, pin, 0, nullptr);
+}
+
+static gboolean onGtkWindowStateEvent(GtkWidget* /*w*/, GdkEventWindowState* ev, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || !ev) return FALSE;
+    if (ev->changed_mask & GDK_WINDOW_STATE_ICONIFIED) {
+        if (ev->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
+            if (win->onMinimizePin >= 0) wvCallPin(vm, win->onMinimizePin, 0, nullptr);
+        } else {
+            if (win->onRestorePin >= 0) wvCallPin(vm, win->onRestorePin, 0, nullptr);
+        }
+    }
+    if (ev->changed_mask & GDK_WINDOW_STATE_MAXIMIZED) {
+        if (ev->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) {
+            if (win->onMaximizePin >= 0) wvCallPin(vm, win->onMaximizePin, 0, nullptr);
+        } else {
+            if (win->onRestorePin >= 0) wvCallPin(vm, win->onRestorePin, 0, nullptr);
+        }
+    }
+    return FALSE;
+}
+
+static gboolean onWebKitDecidePolicy(WebKitWebView* /*wv*/, WebKitPolicyDecision* decision,
+                                     WebKitPolicyDecisionType type, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    if (!win || win->closed) return FALSE;
+
+    if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION ||
+        type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+        auto* navDec = WEBKIT_NAVIGATION_POLICY_DECISION(decision);
+        WebKitNavigationAction* action = webkit_navigation_policy_decision_get_navigation_action(navDec);
+        WebKitURIRequest* req = action ? webkit_navigation_action_get_request(action) : nullptr;
+        const gchar* rawUri = req ? webkit_uri_request_get_uri(req) : nullptr;
+        std::string url = rawUri ? rawUri : "";
+
+        if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+            zeraVM* vm = rt().vm;
+            if (vm && win->onNewWindowPin >= 0) {
+                zeraValue u = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+                zera_push(vm, u);
+                zeraValue res = ZERA_NULL_VAL;
+                wvCallPin(vm, win->onNewWindowPin, 1, &u, &res);
+                zera_pop(vm);
+            }
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+
+        if (!isNavigationAllowed(win, url)) {
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+        zeraVM* vm = rt().vm;
+        if (vm && win->onNavigatePin >= 0) {
+            zeraValue u = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+            zera_push(vm, u);
+            zeraValue res = ZERA_NULL_VAL;
+            wvCallPin(vm, win->onNavigatePin, 1, &u, &res);
+            zera_pop(vm);
+            if (zera_isBool(res) && !zera_asBool(res)) {
+                webkit_policy_decision_ignore(decision);
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
+static void onWebKitLoadChanged(WebKitWebView* wv, WebKitLoadEvent ev, gpointer data) {
+    if (ev != WEBKIT_LOAD_FINISHED) return;
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || win->onLoadPin < 0) return;
+    const gchar* raw = webkit_web_view_get_uri(wv);
+    std::string url = raw ? raw : "";
+    zeraValue u = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+    zera_push(vm, u);
+    zeraValue args[2] = { u, zera_valBool(true) };
+    wvCallPin(vm, win->onLoadPin, 2, args);
+    zera_pop(vm);
+}
+
+static gboolean onWebKitLoadFailed(WebKitWebView* /*wv*/, WebKitLoadEvent /*ev*/,
+                                   gchar* failingUri, GError* /*err*/, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || win->onLoadPin < 0) return FALSE;
+    std::string url = failingUri ? failingUri : "";
+    zeraValue u = zera_valString(vm, url.data(), static_cast<int>(url.size()));
+    zera_push(vm, u);
+    zeraValue args[2] = { u, zera_valBool(false) };
+    wvCallPin(vm, win->onLoadPin, 2, args);
+    zera_pop(vm);
+    return FALSE;
+}
+
+static void onWebKitTitleNotify(WebKitWebView* wv, GParamSpec* /*ps*/, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || win->onTitlePin < 0) return;
+    const gchar* raw = webkit_web_view_get_title(wv);
+    std::string t = raw ? raw : "";
+    zeraValue tv = zera_valString(vm, t.data(), static_cast<int>(t.size()));
+    zera_push(vm, tv);
+    wvCallPin(vm, win->onTitlePin, 1, &tv);
+    zera_pop(vm);
+}
+
+static gboolean onWebKitContextMenu(WebKitWebView* /*wv*/, WebKitContextMenu* /*menu*/,
+                                    GdkEvent* /*ev*/, WebKitHitTestResult* /*hit*/, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    return (win && !win->contextMenuEnabled) ? TRUE : FALSE;
+}
+
+static gboolean onWebKitPermissionRequest(WebKitWebView* wv, WebKitPermissionRequest* req, gpointer data) {
+    int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(data));
+    WinEntry* win = wvFindWindow(id);
+    zeraVM* vm = rt().vm;
+    if (!win || win->closed || !vm || win->onPermissionPin < 0) return FALSE;
+
+    const char* kind = "unknown";
+    if (WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(req)) kind = "geolocation";
+    else if (WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(req)) kind = "notifications";
+    else if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(req)) {
+        auto* um = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(req);
+        kind = webkit_user_media_permission_is_for_audio_device(um) ? "microphone" : "camera";
+    }
+    const gchar* uri = webkit_web_view_get_uri(wv);
+    std::string origin = uri ? uri : "";
+    zeraValue uVal = zera_valString(vm, origin.data(), static_cast<int>(origin.size()));
+    zera_push(vm, uVal);
+    zeraValue kVal = zera_valString(vm, kind, static_cast<int>(std::strlen(kind)));
+    zera_push(vm, kVal);
+    zeraValue res = ZERA_NULL_VAL;
+    zeraValue args[2] = { uVal, kVal };
+    wvCallPin(vm, win->onPermissionPin, 2, args, &res);
+    zera_pop(vm);
+    zera_pop(vm);
+    if (zera_isBool(res) && zera_asBool(res)) {
+        webkit_permission_request_allow(req);
+    } else {
+        webkit_permission_request_deny(req);
+    }
+    return TRUE;
+}
+#endif // __linux__
+
+static void attachPosixEvents(WinEntry* e) {
+    if (!e || e->closed || !e->wv || e->ready) return;
+    webview_bind(e->wv, "__zeraEvalRet", onPosixEvalReturn,
+                 reinterpret_cast<void*>(static_cast<intptr_t>(e->id)));
+
+#ifdef __linux__
+    gpointer ud = reinterpret_cast<gpointer>(static_cast<intptr_t>(e->id));
+    if (GtkWidget* gw = getLinuxWidget(e)) {
+        g_signal_connect(gw, "delete-event", G_CALLBACK(onGtkDeleteEvent), ud);
+        g_signal_connect(gw, "configure-event", G_CALLBACK(onGtkConfigureEvent), ud);
+        g_signal_connect(gw, "notify::is-active", G_CALLBACK(onGtkActiveNotify), ud);
+        g_signal_connect(gw, "window-state-event", G_CALLBACK(onGtkWindowStateEvent), ud);
+    }
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        applyLinuxWebViewSettings(e);
+        g_signal_connect(wv, "decide-policy", G_CALLBACK(onWebKitDecidePolicy), ud);
+        g_signal_connect(wv, "load-changed", G_CALLBACK(onWebKitLoadChanged), ud);
+        g_signal_connect(wv, "load-failed", G_CALLBACK(onWebKitLoadFailed), ud);
+        g_signal_connect(wv, "notify::title", G_CALLBACK(onWebKitTitleNotify), ud);
+        g_signal_connect(wv, "context-menu", G_CALLBACK(onWebKitContextMenu), ud);
+        g_signal_connect(wv, "permission-request", G_CALLBACK(onWebKitPermissionRequest), ud);
+    }
+#endif
+
+    markWindowReadyAndDrain(e);
+}
+
+#endif // _WIN32
 
 static void onWebViewReadyDispatch(webview_t /*w*/, void* arg) {
     int64_t id = static_cast<int64_t>(reinterpret_cast<intptr_t>(arg));
     WinEntry* e = wvFindWindow(id);
     if (e && !e->closed) {
+#ifdef _WIN32
         attachWebView2Events(e);
+#else
+        attachPosixEvents(e);
+#endif
     }
 }
-
-#endif // _WIN32
 
 // ---------- Window Cleanup & Disposal ----------
 
@@ -1038,6 +1394,11 @@ void wvFinalizeWindowCleanup(WinEntry* e) {
             wvRejectMsgAndUnpin(vm, pe.futurePin, "Window closed before script evaluated.");
         }
         e->queuedEvals.clear();
+
+        for (auto& kv : e->pendingEvalPins) {
+            wvRejectMsgAndUnpin(vm, kv.second, "Window closed before script completed.");
+        }
+        e->pendingEvalPins.clear();
 
         for (int& p : e->readyFuturePins) {
             wvRejectMsgAndUnpin(vm, p, "Window closed before WebView became ready.");
@@ -1448,6 +1809,49 @@ static bool fnWinCreate(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         }
         ShowWindow(hwnd, visible ? SW_SHOW : SW_HIDE);
     }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(entry.get())) {
+        if (minW > 0 || minH > 0 || maxW > 0 || maxH > 0) {
+            GdkGeometry hints{};
+            int mask = 0;
+            if (minW > 0 || minH > 0) {
+                hints.min_width = minW > 0 ? minW : 1;
+                hints.min_height = minH > 0 ? minH : 1;
+                mask |= GDK_HINT_MIN_SIZE;
+            }
+            if (maxW > 0 || maxH > 0) {
+                hints.max_width = maxW > 0 ? maxW : 32767;
+                hints.max_height = maxH > 0 ? maxH : 32767;
+                mask |= GDK_HINT_MAX_SIZE;
+            }
+            gtk_window_set_geometry_hints(gw, nullptr, &hints, static_cast<GdkWindowHints>(mask));
+        }
+        if (frameless) gtk_window_set_decorated(gw, FALSE);
+        gtk_window_set_resizable(gw, resizable ? TRUE : FALSE);
+        if (darkMode) {
+            if (GtkSettings* gs = gtk_settings_get_default()) {
+                g_object_set(gs, "gtk-application-prefer-dark-theme", TRUE, nullptr);
+            }
+        }
+        if (alwaysOnTop) gtk_window_set_keep_above(gw, TRUE);
+
+        zeraValue xVal = ZERA_NULL_VAL, yVal = ZERA_NULL_VAL;
+        int64_t posX = 0, posY = 0;
+        if (zera_isMap(opts) && zera_mapGetStr(opts, "x", &xVal) && zera_mapGetStr(opts, "y", &yVal) &&
+            zera_tryAsInt(xVal, &posX) && zera_tryAsInt(yVal, &posY)) {
+            gtk_window_move(gw, static_cast<gint>(posX), static_cast<gint>(posY));
+        } else if (wvMapBool(opts, "center", true)) {
+            gtk_window_set_position(gw, GTK_WIN_POS_CENTER);
+        }
+
+        double opacity = wvMapDouble(opts, "opacity", 1.0);
+        if (opacity < 1.0) {
+            gtk_widget_set_opacity(GTK_WIDGET(gw), std::max(0.0, std::min(1.0, opacity)));
+        }
+        if (fullscreen) gtk_window_fullscreen(gw);
+        if (visible) gtk_widget_show_all(GTK_WIDGET(gw));
+        else gtk_widget_hide(GTK_WIDGET(gw));
+    }
 #endif
 
     int64_t id = entry->id;
@@ -1503,6 +1907,8 @@ static bool fnWinShow(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
 #ifdef _WIN32
     if (e->hwnd) { ShowWindow(e->hwnd, SW_SHOW); e->visible = true; }
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) { gtk_widget_show_all(gw); e->visible = true; }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1514,6 +1920,8 @@ static bool fnWinHide(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
 #ifdef _WIN32
     if (e->hwnd) { ShowWindow(e->hwnd, SW_HIDE); e->visible = false; }
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) { gtk_widget_hide(gw); e->visible = false; }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1529,6 +1937,11 @@ static bool fnWinFocus(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         ShowWindow(e->hwnd, SW_SHOW);
         SetForegroundWindow(e->hwnd);
         SetFocus(e->hwnd);
+    }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_deiconify(gw);
+        gtk_window_present(gw);
     }
 #endif
     *out = ZERA_NULL_VAL;
@@ -1561,6 +1974,11 @@ static bool fnWinIsVisible(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
     bool vis = false;
 #ifdef _WIN32
     if (e->hwnd) vis = (IsWindowVisible(e->hwnd) != FALSE);
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) vis = (gtk_widget_get_visible(gw) != FALSE);
+    else vis = e->visible;
+#else
+    vis = e->visible;
 #endif
     *out = zera_valBool(vis);
     return true;
@@ -1572,6 +1990,8 @@ static bool fnWinIsFocused(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
     bool foc = false;
 #ifdef _WIN32
     if (e->hwnd) foc = (GetForegroundWindow() == e->hwnd);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) foc = (gtk_window_is_active(gw) != FALSE);
 #endif
     *out = zera_valBool(foc);
     return true;
@@ -1589,6 +2009,11 @@ static bool fnWinGetTitle(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
             buf.resize(static_cast<size_t>(len));
             e->title = wvWideToUtf8(buf);
         }
+    }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        const gchar* gt = gtk_window_get_title(gw);
+        if (gt) e->title = gt;
     }
 #endif
     *out = zera_valString(vm, e->title.data(), static_cast<int>(e->title.size()));
@@ -1617,6 +2042,10 @@ static bool fnWinGetSize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
         GetClientRect(e->hwnd, &r);
         w = r.right - r.left;
         h = r.bottom - r.top;
+    }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_get_size(gw, &w, &h);
     }
 #endif
     zeraValue m = zera_valMap(vm);
@@ -1679,6 +2108,10 @@ static bool fnWinGetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
         x = r.left;
         y = r.top;
     }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_get_position(gw, &x, &y);
+    }
 #endif
     zeraValue m = zera_valMap(vm);
     zera_push(vm, m);
@@ -1701,6 +2134,10 @@ static bool fnWinSetPosition(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
         SetWindowPos(e->hwnd, nullptr, static_cast<int>(x), static_cast<int>(y),
                      0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_move(gw, static_cast<gint>(x), static_cast<gint>(y));
+    }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1711,6 +2148,24 @@ static bool fnWinCenter(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     if (!e) return false;
 #ifdef _WIN32
     centerOnScreen(e->hwnd);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        GdkDisplay* disp = gdk_display_get_default();
+        GdkWindow* gdkw = gtk_widget_get_window(GTK_WIDGET(gw));
+        GdkMonitor* mon = (disp && gdkw) ? gdk_display_get_monitor_at_window(disp, gdkw)
+                                       : (disp ? gdk_display_get_primary_monitor(disp) : nullptr);
+        if (mon) {
+            GdkRectangle work{};
+            gdk_monitor_get_workarea(mon, &work);
+            int w = e->width, h = e->height;
+            gtk_window_get_size(gw, &w, &h);
+            int tx = work.x + std::max(0, (work.width - w) / 2);
+            int ty = work.y + std::max(0, (work.height - h) / 2);
+            gtk_window_move(gw, tx, ty);
+        } else {
+            gtk_window_set_position(gw, GTK_WIN_POS_CENTER);
+        }
+    }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1724,6 +2179,8 @@ static bool fnWinSetResizable(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     e->resizable = zera_asBool(args[1]);
 #ifdef _WIN32
     syncWindowFrameStyle(e->hwnd, e->frameless, e->resizable);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) gtk_window_set_resizable(gw, e->resizable ? TRUE : FALSE);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1734,6 +2191,8 @@ static bool fnWinMinimize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     if (!e) return false;
 #ifdef _WIN32
     if (e->hwnd) ShowWindow(e->hwnd, SW_MINIMIZE);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) gtk_window_iconify(gw);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1744,6 +2203,8 @@ static bool fnWinMaximize(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     if (!e) return false;
 #ifdef _WIN32
     if (e->hwnd) ShowWindow(e->hwnd, SW_MAXIMIZE);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) gtk_window_maximize(gw);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1754,6 +2215,11 @@ static bool fnWinRestore(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     if (!e) return false;
 #ifdef _WIN32
     if (e->hwnd) ShowWindow(e->hwnd, SW_RESTORE);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_deiconify(gw);
+        gtk_window_unmaximize(gw);
+    }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1765,6 +2231,12 @@ static bool fnWinIsMinimized(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
     bool res = false;
 #ifdef _WIN32
     if (e->hwnd) res = (IsIconic(e->hwnd) != FALSE);
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) {
+        if (GdkWindow* gdkw = gtk_widget_get_window(gw)) {
+            res = (gdk_window_get_state(gdkw) & GDK_WINDOW_STATE_ICONIFIED) != 0;
+        }
+    }
 #endif
     *out = zera_valBool(res);
     return true;
@@ -1776,6 +2248,12 @@ static bool fnWinIsMaximized(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
     bool res = false;
 #ifdef _WIN32
     if (e->hwnd) res = (IsZoomed(e->hwnd) != FALSE);
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) {
+        if (GdkWindow* gdkw = gtk_widget_get_window(gw)) {
+            res = (gdk_window_get_state(gdkw) & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+        }
+    }
 #endif
     *out = zera_valBool(res);
     return true;
@@ -1789,6 +2267,14 @@ static bool fnWinSetFullscreen(zeraVM* vm, int argc, zeraValue* args, zeraValue*
     if (!e) return false;
 #ifdef _WIN32
     applyFullscreen(e, zera_asBool(args[1]));
+#elif defined(__linux__)
+    e->fullscreen = zera_asBool(args[1]);
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        if (e->fullscreen) gtk_window_fullscreen(gw);
+        else gtk_window_unfullscreen(gw);
+    }
+#else
+    e->fullscreen = zera_asBool(args[1]);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1810,6 +2296,8 @@ static bool fnWinSetAlwaysOnTop(zeraVM* vm, int argc, zeraValue* args, zeraValue
     e->alwaysOnTop = zera_asBool(args[1]);
 #ifdef _WIN32
     applyAlwaysOnTop(e->hwnd, e->alwaysOnTop);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) gtk_window_set_keep_above(gw, e->alwaysOnTop ? TRUE : FALSE);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1856,10 +2344,13 @@ static bool fnWinStartDrag(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
 static bool fnWinScreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     WinEntry* e = requireOpenWin(vm, args[0], "screen");
     if (!e) return false;
-    int sw = GetSystemMetrics(SM_CXSCREEN);
-    int sh = GetSystemMetrics(SM_CYSCREEN);
+    int sw = 1920, sh = 1080;
     int ww = sw, wh = sh;
 #ifdef _WIN32
+    sw = GetSystemMetrics(SM_CXSCREEN);
+    sh = GetSystemMetrics(SM_CYSCREEN);
+    ww = sw;
+    wh = sh;
     if (e->hwnd) {
         HMONITOR mon = MonitorFromWindow(e->hwnd, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi{};
@@ -1870,6 +2361,20 @@ static bool fnWinScreen(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
             ww = mi.rcWork.right - mi.rcWork.left;
             wh = mi.rcWork.bottom - mi.rcWork.top;
         }
+    }
+#elif defined(__linux__)
+    GdkDisplay* disp = gdk_display_get_default();
+    GdkWindow* gdkw = getLinuxWidget(e) ? gtk_widget_get_window(getLinuxWidget(e)) : nullptr;
+    GdkMonitor* mon = (disp && gdkw) ? gdk_display_get_monitor_at_window(disp, gdkw)
+                                   : (disp ? gdk_display_get_primary_monitor(disp) : nullptr);
+    if (mon) {
+        GdkRectangle geo{}, work{};
+        gdk_monitor_get_geometry(mon, &geo);
+        gdk_monitor_get_workarea(mon, &work);
+        sw = geo.width;
+        sh = geo.height;
+        ww = work.width;
+        wh = work.height;
     }
 #endif
     zeraValue m = zera_valMap(vm);
@@ -1892,6 +2397,10 @@ static bool fnWinSetDarkMode(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
     e->darkMode = zera_asBool(args[1]);
 #ifdef _WIN32
     applyDarkMode(e->hwnd, e->darkMode);
+#elif defined(__linux__)
+    if (GtkSettings* gs = gtk_settings_get_default()) {
+        g_object_set(gs, "gtk-application-prefer-dark-theme", e->darkMode ? TRUE : FALSE, nullptr);
+    }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1910,6 +2419,8 @@ static bool fnWinSetOpacity(zeraVM* vm, int argc, zeraValue* args, zeraValue* ou
         SetWindowLongPtrW(e->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
         SetLayeredWindowAttributes(e->hwnd, 0, static_cast<BYTE>(alpha * 255.0), LWA_ALPHA);
     }
+#elif defined(__linux__)
+    if (GtkWidget* gw = getLinuxWidget(e)) gtk_widget_set_opacity(gw, alpha);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -1954,6 +2465,16 @@ static bool fnWinSetIcon(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
         e->customIcon = hIcon;
         SendMessageW(e->hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hIcon));
         SendMessageW(e->hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIcon));
+    }
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        GError* gerr = nullptr;
+        if (!gtk_window_set_icon_from_file(gw, path.c_str(), &gerr)) {
+            std::string msg = gerr && gerr->message ? gerr->message : "unknown error";
+            if (gerr) g_error_free(gerr);
+            return zera_throwError(vm, ZERA_ERR_RUNTIME, "Failed to load icon '%s': %s",
+                                   path.c_str(), msg.c_str());
+        }
     }
 #endif
     *out = ZERA_NULL_VAL;
@@ -2166,6 +2687,8 @@ static bool fnWinZoom(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
     double z = e->zoomFactor;
 #ifdef _WIN32
     if (e->controller) e->controller->get_ZoomFactor(&z);
+#elif defined(__linux__)
+    if (WebKitWebView* wv = getLinuxWebView(e)) z = webkit_web_view_get_zoom_level(wv);
 #endif
     *out = zera_valFloat(z);
     return true;
@@ -2180,6 +2703,8 @@ static bool fnWinSetZoom(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) 
     e->zoomFactor = std::max(0.25, std::min(5.0, z));
 #ifdef _WIN32
     if (e->controller) e->controller->put_ZoomFactor(e->zoomFactor);
+#elif defined(__linux__)
+    if (WebKitWebView* wv = getLinuxWebView(e)) webkit_web_view_set_zoom_level(wv, e->zoomFactor);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2194,6 +2719,8 @@ static bool fnWinSetUserAgent(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     e->userAgent = ua;
 #ifdef _WIN32
     applyControllerSettings(e);
+#elif defined(__linux__)
+    applyLinuxWebViewSettings(e);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2222,6 +2749,8 @@ static bool fnWinSetDevTools(zeraVM* vm, int argc, zeraValue* args, zeraValue* o
     e->devToolsEnabled = zera_asBool(args[1]);
 #ifdef _WIN32
     applyControllerSettings(e);
+#elif defined(__linux__)
+    applyLinuxWebViewSettings(e);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2232,6 +2761,12 @@ static bool fnWinOpenDevTools(zeraVM* vm, int argc, zeraValue* args, zeraValue* 
     if (!e) return false;
 #ifdef _WIN32
     if (e->coreWebView) e->coreWebView->OpenDevToolsWindow();
+#elif defined(__linux__)
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        if (WebKitWebInspector* ins = webkit_web_view_get_inspector(wv)) {
+            webkit_web_inspector_show(ins);
+        }
+    }
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2244,6 +2779,12 @@ static bool fnWinClearCache(zeraVM* vm, int argc, zeraValue* args, zeraValue* ou
     if (e->coreWebView) {
         std::wstring js = L"if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k))); }";
         e->coreWebView->ExecuteScript(js.c_str(), nullptr);
+    }
+#elif defined(__linux__)
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        if (WebKitWebContext* ctx = webkit_web_view_get_context(wv)) {
+            webkit_web_context_clear_cache(ctx);
+        }
     }
 #endif
     *out = ZERA_NULL_VAL;
@@ -2316,6 +2857,8 @@ static bool fnWinSetMuted(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
     e->muted = zera_asBool(args[1]);
 #ifdef _WIN32
     applyControllerSettings(e);
+#elif defined(__linux__)
+    applyLinuxWebViewSettings(e);
 #endif
     *out = ZERA_NULL_VAL;
     return true;
@@ -2778,16 +3321,7 @@ static bool fnWinEvalAsync(zeraVM* vm, int argc, zeraValue* args, zeraValue* out
     int futPin = wvPin(vm, fut);
     zera_pop(vm);
 
-#ifdef _WIN32
-    if (e->ready && e->coreWebView) {
-        executeScriptWithFuture(e, js, futPin);
-    } else {
-        e->queuedEvals.push_back(PendingEval{ 0, std::move(js), futPin });
-    }
-#else
-    webview_eval(e->wv, js.c_str());
-    wvResolveAndUnpin(vm, futPin, ZERA_NULL_VAL);
-#endif
+    enqueueOrRunEval(e, std::move(js), futPin);
 
     *out = fut;
     return true;
@@ -2918,16 +3452,7 @@ static bool fnWinCallJsAsyncArgs(zeraVM* vm, int argc, zeraValue* args, zeraValu
     int futPin = wvPin(vm, fut);
     zera_pop(vm);
 
-#ifdef _WIN32
-    if (e->ready && e->coreWebView) {
-        executeScriptWithFuture(e, js, futPin);
-    } else {
-        e->queuedEvals.push_back(PendingEval{ 0, std::move(js), futPin });
-    }
-#else
-    webview_eval(e->wv, (js + ";").c_str());
-    wvResolveAndUnpin(vm, futPin, ZERA_NULL_VAL);
-#endif
+    enqueueOrRunEval(e, std::move(js), futPin);
     *out = fut;
     return true;
 }
@@ -3180,7 +3705,12 @@ static bool fnWinLoadFile(zeraVM* vm, int argc, zeraValue* args, zeraValue* out)
         fileUrl = "file://" + absUtf8;
     }
 #else
-    fileUrl = "file://" + path;
+    char resolved[PATH_MAX];
+    const char* abs = realpath(path.c_str(), resolved);
+    if (!abs) {
+        return zera_throwError(vm, ZERA_ERR_VALUE, "loadFile(): file not found: %s", path.c_str());
+    }
+    fileUrl = std::string("file://") + abs;
 #endif
     webview_navigate(e->wv, fileUrl.c_str());
     *out = ZERA_NULL_VAL;
@@ -3243,6 +3773,25 @@ static bool fnWinInfo(zeraVM* vm, int argc, zeraValue* args, zeraValue* out) {
         }
     }
     if (e->controller) e->controller->get_ZoomFactor(&z);
+#elif defined(__linux__)
+    if (GtkWindow* gw = getLinuxWindow(e)) {
+        gtk_window_get_size(gw, &cw, &ch);
+        gtk_window_get_position(gw, &px, &py);
+        vis = (gtk_widget_get_visible(GTK_WIDGET(gw)) != FALSE);
+        foc = (gtk_window_is_active(gw) != FALSE);
+        if (GdkWindow* gdkw = gtk_widget_get_window(GTK_WIDGET(gw))) {
+            GdkWindowState st = gdk_window_get_state(gdkw);
+            minz = (st & GDK_WINDOW_STATE_ICONIFIED) != 0;
+            maxz = (st & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+        }
+    }
+    if (WebKitWebView* wv = getLinuxWebView(e)) {
+        if (const gchar* u = webkit_web_view_get_uri(wv)) url = u;
+        if (const gchar* t = webkit_web_view_get_title(wv)) pageTitle = t;
+        z = webkit_web_view_get_zoom_level(wv);
+    }
+#else
+    vis = e->visible;
 #endif
 
     zeraValue m = zera_valMap(vm);
@@ -3303,15 +3852,19 @@ static bool fnAppWindowIds(zeraVM* vm, int /*argc*/, zeraValue* /*args*/, zeraVa
     return true;
 }
 
-void wvPlatformTick() {
+bool wvPlatformTick() {
 #ifdef __linux__
     int n = 0;
     while (n < 128 && gtk_events_pending()) {
         gtk_main_iteration_do(FALSE);
         n++;
     }
+    return n > 0;
 #elif defined(__APPLE__)
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
+    CFRunLoopRunResult res = CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
+    return res == kCFRunLoopRunHandledSource;
+#else
+    return false;
 #endif
 }
 

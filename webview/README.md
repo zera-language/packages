@@ -1,6 +1,15 @@
 # Zera `webview` Package
 
-Cross-platform desktop WebView framework for Zera featuring native Windows WebView2 (and WebKitGTK / Cocoa WebKit), deep `async` / `await` Event Loop integration, bidirectional JavaScript IPC, request interception, native OS dialogs, declarative menus, and system tray support.
+Desktop WebView framework for Zera featuring deep `async` / `await` Event Loop integration, bidirectional JavaScript IPC, native OS dialogs, declarative menus, and system tray support.
+
+## Platform Support
+
+| Platform | Engine / UI Backend | Support Level |
+| :--- | :--- | :--- |
+| **Windows** | Microsoft Edge **WebView2** (COM) + Win32 | Full desktop feature set (verified in CI/local suite, including request interception `onRequest`, `serveFolder`, screenshots, PDF export, cookies, drag-and-drop, native tray/menus, frameless aero snap) |
+| **Linux** | **WebKitGTK** (`webkit2gtk-4.1` / `4.0`) + **GTK3** | Desktop window lifecycle, `eval`/`callAsync` promise bridge, navigation/load/permission/context-menu policy hooks, dark mode, zoom, devtools inspector, GTK dialogs & popup menus, `notify-send` notifications, POSIX `flock` single-instance lock |
+| **macOS** | **WKWebView** + Cocoa (`CoreFoundation`) | Desktop window lifecycle, `eval`/`callAsync` promise bridge, `osascript` dialogs & notifications, POSIX `flock` single-instance lock |
+| **Android** | *Not supported* | Desktop-only native shared library (`_webview.dll` / `_webview.so` / `_webview.dylib`) — mobile Android JNI/Activity WebView bindings are not included |
 
 ## Architecture
 
@@ -35,7 +44,7 @@ asyncio.run(main())
 ## Examples & Testing
 
 - Examples: `examples/01_quick_notes.zera`, `examples/02_system_monitor_tray.zera`, `examples/03_http_studio.zera`, `examples/04_drop_asset_viewer.zera`
-- Run full C++ native + Zera unit + WebView2 E2E + `curl` integration suite:
+- Run full C++ native + Zera unit + WebView2 E2E suite:
   ```powershell
   make test-native
   powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1

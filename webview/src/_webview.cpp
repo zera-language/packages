@@ -2,10 +2,25 @@
 
 #ifdef _WIN32
 #include <cstdio>
+#elif defined(__linux__) || defined(__APPLE__)
+#include <cstdio>
+#include <dlfcn.h>
 #endif
 #include <vector>
 
 namespace zwv {
+
+static std::string readOpenStream(FILE* f) {
+    if (!f) return std::string();
+    std::string out;
+    char buf[4096];
+    size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        out.append(buf, n);
+    }
+    std::fclose(f);
+    return out;
+}
 
 static std::string loadAdjacentBridgeJs() {
 #ifdef _WIN32
@@ -25,16 +40,18 @@ static std::string loadAdjacentBridgeJs() {
     dir.resize(slash + 1);
     dir += L"assets\\zera_bridge.js";
 
-    FILE* f = _wfopen(dir.c_str(), L"rb");
-    if (!f) return std::string();
-    std::string out;
-    char buf[4096];
-    size_t n = 0;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
-        out.append(buf, n);
+    return readOpenStream(_wfopen(dir.c_str(), L"rb"));
+#elif defined(__linux__) || defined(__APPLE__)
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<const void*>(&loadAdjacentBridgeJs), &info) || !info.dli_fname) {
+        return std::string();
     }
-    std::fclose(f);
-    return out;
+    std::string dir(info.dli_fname);
+    size_t slash = dir.find_last_of('/');
+    if (slash == std::string::npos) return std::string();
+    dir.resize(slash + 1);
+    dir += "assets/zera_bridge.js";
+    return readOpenStream(std::fopen(dir.c_str(), "rb"));
 #else
     return std::string();
 #endif

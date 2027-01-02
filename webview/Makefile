@@ -57,7 +57,7 @@ else
     PKG_CFLAGS := $(shell pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --cflags gtk+-3.0 webkit2gtk-4.0)
     PKG_LIBS   := $(shell pkg-config --libs gtk+-3.0 webkit2gtk-4.1 2>/dev/null || pkg-config --libs gtk+-3.0 webkit2gtk-4.0)
     CXXFLAGS += $(PKG_CFLAGS)
-    LDFLAGS = -shared -L"$(ZERA_LIB_DIR)" -lzera $(PKG_LIBS)
+    LDFLAGS = -shared -L"$(ZERA_LIB_DIR)" -lzera $(PKG_LIBS) -ldl
   endif
   MKDIR = mkdir -p $(1)
   RM_RF = rm -rf $(1)

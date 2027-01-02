@@ -57,7 +57,8 @@ inline bool isValidDottedJsPath(const std::string& path) {
 }
 
 inline bool isReservedBindName(const std::string& name) {
-    return name == "__zeraEmit" || name == "__zeraStartDrag" || name == "zera";
+    return name == "__zeraEmit" || name == "__zeraStartDrag" ||
+           name == "__zeraEvalRet" || name == "zera";
 }
 
 inline bool startsWithInsensitive(const std::string& s, const char* prefix) {

@@ -607,8 +607,7 @@ void wvPumpTick(int maxWaitMs, bool* outDidWork) {
     }
 #elif defined(__linux__) || defined(__APPLE__)
     (void)maxWaitMs;
-    wvPlatformTick();
-    didWork = true;
+    if (wvPlatformTick()) didWork = true;
 #else
     (void)maxWaitMs;
 #endif

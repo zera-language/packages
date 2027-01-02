@@ -52,6 +52,7 @@ static void testJsIdentifierAndPathSafety() {
 
     CHECK(isReservedBindName("__zeraEmit"));
     CHECK(isReservedBindName("__zeraStartDrag"));
+    CHECK(isReservedBindName("__zeraEvalRet"));
     CHECK(isReservedBindName("zera"));
     CHECK(!isReservedBindName("fetchData"));
 }

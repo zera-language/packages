@@ -122,6 +122,12 @@ struct WinEntry {
     std::vector<FolderMapping>          folderMappings;
     std::vector<std::string>            trustedOrigins;
     std::vector<std::string>            allowedUrls;
+    int64_t                             nextEvalSeq = 1;
+    std::unordered_map<int64_t, int>    pendingEvalPins;
+#ifndef _WIN32
+    std::string                         queuedHtml;
+    std::string                         queuedUrl;
+#endif
 
 #ifdef _WIN32
     HWND  hwnd = nullptr;
@@ -177,7 +183,7 @@ RuntimeState& rt();
 // Lifecycle & event loop integration
 void wvEnsureRuntime(zeraVM* vm);
 void wvPumpTick(int maxWaitMs, bool* outDidWork);
-void wvPlatformTick();
+bool wvPlatformTick();
 bool wvHasPendingWork();
 void wvCleanupAll();
 
